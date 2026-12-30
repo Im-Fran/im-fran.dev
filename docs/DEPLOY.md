@@ -25,7 +25,7 @@ Release to development first and try it. The pipeline does not enforce that orde
 1. **GitHub environments** `development` and `production`, limited to `v*` tags, each with the
    secrets `CLOUDFLARE_API_TOKEN` (Workers Scripts: Edit, D1: Edit) and `CLOUDFLARE_ACCOUNT_ID`.
 2. **Tag rules:** protect `v*` tags from being moved or deleted.
-3. **Email:** onboard `im-fran.dev` in Cloudflare Email Service. Sending to donors needs Workers Paid.
+3. **Email:** onboard `mail.im-fran.dev` as a sending domain in Cloudflare Email Service (the sender is `coffee@mail.im-fran.dev`). Sending to donors needs Workers Paid.
 4. **Worker secrets**, per environment (sandbox keys for development, live keys for production):
 
 ```sh
