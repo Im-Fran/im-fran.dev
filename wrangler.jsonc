@@ -9,7 +9,7 @@
   "observability": { "enabled": true },
   "d1_databases": [{ "binding": "DB", "database_name": "im-fran-local", "migrations_dir": "migrations" }],
   "send_email": [{ "name": "EMAIL" }],
-  "vars": { "PAYPAL_ENV": "sandbox", "MAIL_FROM": "coffee@im-fran.dev" },
+  "vars": { "PAYPAL_ENV": "sandbox", "MAIL_FROM": "coffee@mail.im-fran.dev" },
   "env": {
     "development": {
       "name": "im-fran-dev",
@@ -17,7 +17,7 @@
         { "binding": "DB", "database_name": "im-fran-dev", "database_id": "a9333301-f9a3-4bef-8b93-2a71ba6188a2", "migrations_dir": "migrations" }
       ],
       "send_email": [{ "name": "EMAIL" }],
-      "vars": { "PAYPAL_ENV": "sandbox", "MAIL_FROM": "coffee@im-fran.dev" }
+      "vars": { "PAYPAL_ENV": "sandbox", "MAIL_FROM": "coffee@mail.im-fran.dev" }
     },
     "production": {
       "name": "im-fran",
@@ -25,7 +25,7 @@
         { "binding": "DB", "database_name": "im-fran", "database_id": "1e0e77d2-cf30-4304-8ea5-42bf2bb893d5", "migrations_dir": "migrations" }
       ],
       "send_email": [{ "name": "EMAIL" }],
-      "vars": { "PAYPAL_ENV": "live", "MAIL_FROM": "coffee@im-fran.dev" }
+      "vars": { "PAYPAL_ENV": "live", "MAIL_FROM": "coffee@mail.im-fran.dev" }
     }
   }
 }
