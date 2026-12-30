@@ -1,0 +1,109 @@
+name: Deploy
+
+# vX.Y.Z -> production, vX.Y.Z.dev -> development. Nothing else deploys (scripts/resolve-target.sh).
+on:
+  push:
+    tags: ['v[0-9]*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to deploy again
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    name: Resolve target
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    outputs:
+      target: ${{ steps.target.outputs.target }}
+      sha: ${{ steps.target.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Check the tag and pick the environment
+        id: target
+        run: |
+          target=$(bash scripts/resolve-target.sh "$TAG")
+          sha=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+          git merge-base --is-ancestor "$sha" origin/dev || { echo "::error::$TAG is not on dev"; exit 1; }
+          echo "target=$target" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: Deploy
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ needs.resolve.outputs.target }}
+    concurrency:
+      group: deploy-${{ needs.resolve.outputs.target }}
+      cancel-in-progress: false
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      TARGET: ${{ needs.resolve.outputs.target }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Check credentials
+        run: |
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "::error::Missing CLOUDFLARE_API_TOKEN in the $TARGET environment (Workers Scripts: Edit, D1: Edit)"; exit 1; }
+          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo "::error::Missing CLOUDFLARE_ACCOUNT_ID in the $TARGET environment"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - name: Check production configuration
+        if: needs.resolve.outputs.target == 'production'
+        run: node scripts/predeploy.ts
+      - name: Check Worker secrets
+        run: |
+          required="PAYPAL_CLIENT_ID PAYPAL_SECRET NOTIFY_EMAIL"
+          [ "$TARGET" = production ] && required="$required VOXEL_API_KEY"
+          have=$(pnpm --silent wrangler secret list --env "$TARGET" --format json | jq -r '.[].name')
+          for name in $required; do
+            grep -qx "$name" <<<"$have" || { echo "::error::Missing Worker secret $name (pnpm wrangler secret put $name --env $TARGET)"; exit 1; }
+          done
+      - run: pnpm build
+      - name: Migrate the database
+        run: pnpm wrangler d1 migrations apply DB --env "$TARGET" --remote
+      - name: Deploy
+        id: deploy
+        run: |
+          version=${TAG#v}
+          version=${version%.dev}
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          pnpm wrangler deploy --env "$TARGET" --var "VERSION:$version" --var "ENVIRONMENT:$TARGET" | tee deploy.log
+          url=$(grep -oE 'https://[^ ]+\.workers\.dev' deploy.log | head -1)
+          [ -n "$url" ] || { echo "::error::No workers.dev URL in the deploy output"; exit 1; }
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+      - name: Verify the live version
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+          VERSION: ${{ steps.deploy.outputs.version }}
+        run: |
+          expected="$VERSION $TARGET"
+          for attempt in $(seq 1 10); do
+            got=$(curl -fsS "$URL/api/version" | jq -r '"\(.version) \(.environment)"') || got=''
+            if [ "$got" = "$expected" ]; then
+              curl -fsS -o /dev/null "$URL/"
+              echo "Deployed \`$TAG\` (${{ needs.resolve.outputs.sha }}) as $VERSION to $TARGET: $URL" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 6
+          done
+          echo "::error::$URL reports '$got', expected '$expected'"
+          exit 1
