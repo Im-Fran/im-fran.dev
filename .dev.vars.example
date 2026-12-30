@@ -1,0 +1,9 @@
+# Copy to .dev.vars (git-ignored) and fill in. Never commit real keys.
+PAYPAL_CLIENT_ID=
+PAYPAL_SECRET=
+VOXEL_API_KEY=
+SITE_URL=http://localhost:3000
+# Uncomment to create real voxel.shop coupons from sandbox payments.
+# SANDBOX_COUPONS=true
+# Gets the alerts when a coupon or email fails.
+NOTIFY_EMAIL=owner@example.com

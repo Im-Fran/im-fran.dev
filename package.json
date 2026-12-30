@@ -1,0 +1,33 @@
+{
+  "name": "im-fran.dev",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "vike dev",
+    "build": "vike build",
+    "preview": "vike build && wrangler dev --port 3000",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test",
+    "dev:api": "wrangler dev",
+    "release": "RELEASE_BRANCH=dev bash scripts/release-tag.sh"
+  },
+  "packageManager": "pnpm@12.6.0",
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vike": "^0.5.1",
+    "vike-react": "^0.6.35"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "wrangler": "^4.177.0"
+  }
+}
