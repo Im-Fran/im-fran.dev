@@ -45,5 +45,7 @@ The databases were created with `wrangler d1 create`; their ids are in `wrangler
 ## Roll back
 
 - **Code:** `pnpm wrangler rollback --env production`, or run `Deploy` again with an older tag.
+  The environments only accept `v*` tags, so start it from the tag itself:
+  `gh workflow run deploy.yml --ref v1.0.0 -f tag=v1.0.0`.
 - **Data:** migrations are not reverted. Keep them compatible with the running version: add first,
   use later, remove in a following release.
