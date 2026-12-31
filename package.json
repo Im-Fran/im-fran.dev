@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test",
     "dev:api": "wrangler dev",
-    "release": "RELEASE_BRANCH=dev bash scripts/release-tag.sh"
+    "release": "RELEASE_BRANCH=dev node scripts/release-tag.mjs"
   },
   "packageManager": "pnpm@12.6.0",
   "dependencies": {

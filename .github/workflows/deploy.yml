@@ -1,6 +1,6 @@
 name: Deploy
 
-# vX.Y.Z -> production, vX.Y.Z.dev -> development. Nothing else deploys (scripts/resolve-target.sh).
+# vX.Y.Z -> production, vX.Y.Z.dev -> development. Nothing else deploys (scripts/resolve-target.mjs).
 on:
   push:
     tags: ['v[0-9]*']
@@ -30,7 +30,7 @@ jobs:
       - name: Check the tag and pick the environment
         id: target
         run: |
-          target=$(bash scripts/resolve-target.sh "$TAG")
+          target=$(node scripts/resolve-target.mjs "$TAG")
           sha=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
           git merge-base --is-ancestor "$sha" origin/dev || { echo "::error::$TAG is not on dev"; exit 1; }
           echo "target=$target" >> "$GITHUB_OUTPUT"
@@ -68,7 +68,7 @@ jobs:
       - run: pnpm test
       - name: Check production configuration
         if: needs.resolve.outputs.target == 'production'
-        run: node scripts/predeploy.ts
+        run: node scripts/predeploy.mjs
       - name: Check Worker secrets
         run: |
           required="PAYPAL_CLIENT_ID PAYPAL_SECRET NOTIFY_EMAIL"
