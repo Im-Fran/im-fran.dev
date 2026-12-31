@@ -8,21 +8,16 @@ import {
   Heading,
   Input,
   Label,
-  ListBox,
-  ListBoxItem,
   Modal,
   ModalOverlay,
-  Popover,
   Radio,
   RadioGroup,
-  Select,
-  SelectValue,
   TextArea,
   TextField,
 } from 'react-aria-components'
 import { couponPercent, formatUsd, MAX_MESSAGE, MAX_NAME, parseCents } from '../shared/coffee'
-import { PLUGINS } from '../shared/plugins'
 import { PayPal } from './icons'
+import { PluginSelect } from './PluginSelect'
 
 const PRESETS = ['3', '5', '10', '20']
 const DEFAULT = '5'
@@ -131,31 +126,7 @@ export function CoffeeDialog() {
                 {percent ? `Includes a ${percent}% off coupon for one plugin.` : 'From US$5: 40% off a plugin. From US$20: 80%.'}
               </p>
 
-              {percent > 0 && (
-                <Select
-                  className="field"
-                  isRequired
-                  placeholder="Choose a plugin"
-                  value={resourceId}
-                  onChange={(v) => setResourceId(v as number | null)}
-                >
-                  <Label>Plugin for your coupon</Label>
-                  <Button className="select">
-                    <SelectValue />
-                    <span aria-hidden="true">▾</span>
-                  </Button>
-                  <FieldError className="err">Choose the plugin for your coupon.</FieldError>
-                  <Popover className="menu">
-                    <ListBox>
-                      {PLUGINS.map((p) => (
-                        <ListBoxItem key={p.resourceId} id={p.resourceId} className="option">
-                          {p.name}
-                        </ListBoxItem>
-                      ))}
-                    </ListBox>
-                  </Popover>
-                </Select>
-              )}
+              {percent > 0 && <PluginSelect value={resourceId} onChange={setResourceId} percent={percent} />}
 
               <TextField className="field" maxLength={MAX_NAME} autoComplete="nickname" value={name} onChange={setName}>
                 <Label>Name (optional)</Label>
