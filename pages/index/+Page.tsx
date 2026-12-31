@@ -65,7 +65,7 @@ export default function Page() {
       </div>
       <Wall />
       <footer className="foot">
-        <a href="/legal">Terms &amp; Privacy</a>
+        <a href="/terms">Terms of Service</a> · <a href="/privacy">Privacy Policy</a>
       </footer>
     </main>
   )

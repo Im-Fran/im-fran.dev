@@ -1,0 +1,64 @@
+import { CONTACT, LegalPage } from '../../components/LegalPage'
+import '../style.css'
+
+export default function Page() {
+  return (
+    <LegalPage title="Privacy Policy">
+      <p>
+        This policy explains what data is handled by the Minecraft plugins published by Im-Fran and by this
+        website. They are different, so they are described separately.
+      </p>
+
+      <h2>1. Plugins</h2>
+      <p>
+        The plugins do not collect data that identifies you. Any data they do collect is statistical. Data that a
+        plugin stores on your own server, such as player records, stays under the control of whoever runs that
+        server, who is responsible for it. Marketplaces and GitHub handle your purchases, downloads and issues
+        under their own policies.
+      </p>
+
+      <h2>2. What this website stores when you buy a coffee</h2>
+      <ul>
+        <li>The email address of your PayPal account.</li>
+        <li>The amount, the PayPal order ID, the payment status and the dates.</li>
+        <li>The plugin you chose and your coupon code, if the amount includes one.</li>
+        <li>The name and message you type, both optional.</li>
+      </ul>
+      <p>
+        Your name and message are shown publicly on the coffee wall. Your email and the amount are not. Card and
+        bank details are entered on PayPal and never reach this site.
+      </p>
+
+      <h2>3. What it is used for</h2>
+      <p>
+        To confirm the payment, create your coupon, send the thank-you email, show your message and solve problems
+        with your order. Your data is not sold or used for advertising.
+      </p>
+
+      <h2>4. Services involved</h2>
+      <ul>
+        <li>PayPal processes the payment.</li>
+        <li>Cloudflare hosts the site and database, sends the email, keeps server logs and may collect visit statistics.</li>
+        <li>voxel.shop creates the coupon. It receives the code, discount and plugin, not your personal data.</li>
+        <li>Google Fonts serves the fonts, so Google receives your IP address when a page loads.</li>
+      </ul>
+      <p>These providers may process data outside your country, under their own privacy policies.</p>
+
+      <h2>5. Cookies</h2>
+      <p>
+        This site does not set its own cookies for advertising or tracking. Cloudflare and PayPal may use cookies
+        needed for security and payments.
+      </p>
+
+      <h2>6. How long it is kept, and your choices</h2>
+      <p>
+        Coffee records are not deleted automatically. You can ask to see, correct or delete your data, or to
+        remove your message from the wall, by <a href={CONTACT}>contacting me on voxel.shop</a>. Some records may
+        need to be kept where the law requires it. Please do not send personal data in a public GitHub issue.
+      </p>
+
+      <h2>7. Changes</h2>
+      <p>This policy may change; the date above shows the latest version.</p>
+    </LegalPage>
+  )
+}
