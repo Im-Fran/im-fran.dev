@@ -44,6 +44,38 @@ pnpm wrangler secret put VOXEL_API_KEY --env production
 
 The databases were created with `wrangler d1 create`; their ids are in `wrangler.jsonc`.
 
+## Supporter subscriptions
+
+The feature answers "not available yet" until all nine settings exist. Do these per environment.
+**Development uses a test role and a test channel**: its money is fake.
+
+1. **Discord application** (discord.com/developers): under OAuth2 add the redirect
+   `https://dev.im-fran.dev/api/auth/callback` (production: `https://im-fran.dev/api/auth/callback`).
+2. **Bot:** invite it with Create Instant Invite, Manage Roles, View Channel and Send Messages. Drag its
+   role **above** the Supporter role. It must see and write in `#supporters-lounge`.
+3. **Channels:** make the private ones visible to the Supporter role.
+4. **PayPal plan and webhook**, once per environment:
+
+```sh
+PAYPAL_CLIENT_ID=… PAYPAL_SECRET=… node scripts/paypal-setup.mjs sandbox https://dev.im-fran.dev
+PAYPAL_CLIENT_ID=… PAYPAL_SECRET=… node scripts/paypal-setup.mjs live https://im-fran.dev
+```
+
+5. **Variables** in `wrangler.jsonc`, in that environment's `vars`: `DISCORD_CLIENT_ID`, `DISCORD_GUILD_ID`,
+   `DISCORD_SUPPORTER_ROLE_ID`, `DISCORD_SUPPORTER_CHANNEL_ID` (right-click and Copy ID with Developer Mode on),
+   `PAYPAL_PLAN_ID`, `PAYPAL_WEBHOOK_ID`.
+6. **Secrets:** `pnpm wrangler secret put <NAME> --env <environment>` for `DISCORD_CLIENT_SECRET`,
+   `DISCORD_BOT_TOKEN` and `SESSION_SECRET` (any long random string, e.g. `openssl rand -base64 32`).
+
+To remove a supporter who breaks the rules (removing the role in Discord alone is undone by the next review),
+cancel the subscription in PayPal and run:
+
+```sh
+pnpm wrangler d1 execute DB --env production --remote --command "UPDATE subscriptions SET revoked_at = datetime('now') WHERE id = 'SUBSCRIPTION_ID'"
+```
+
+A cron runs every hour as a backup for the webhooks and removes the role when a cancelled period ends.
+
 ## Roll back
 
 - **Code:** `pnpm wrangler rollback --env production`, or run `Deploy` again with an older tag.

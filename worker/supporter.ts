@@ -1,0 +1,367 @@
+import { entitles, paidUntil } from '../shared/supporter.ts'
+import { authorizeUrl, exchangeCode, joinGuild, sendWelcome, setRole } from './discord.ts'
+import { alert } from './email.ts'
+import type { Env } from './env.ts'
+import { api } from './paypal.ts'
+import { cookie, readSession, SESSION_SECONDS, signSession, type User } from './session.ts'
+import { cancelSubscription, createSubscription, getSubscription } from './subscriptions.ts'
+
+export type Row = {
+  id: string
+  discord_id: string
+  status: string
+  paid_until: string | null
+  has_role: number
+  revoked_at: string | null
+  welcomed_at: string | null
+  checked_at: string
+  created_at: string
+}
+
+const SETTINGS = [
+  'DISCORD_CLIENT_ID',
+  'DISCORD_CLIENT_SECRET',
+  'DISCORD_BOT_TOKEN',
+  'DISCORD_GUILD_ID',
+  'DISCORD_SUPPORTER_ROLE_ID',
+  'DISCORD_SUPPORTER_CHANNEL_ID',
+  'PAYPAL_PLAN_ID',
+  'PAYPAL_WEBHOOK_ID',
+  'SESSION_SECRET',
+] as const
+
+export const configured = (env: Env) => SETTINGS.every((name) => env[name])
+
+const DAY = 24 * 60 * 60 * 1000
+const ago = (now: Date, days: number) => new Date(now.getTime() - days * DAY).toISOString()
+
+export const find = (env: Env, id: string) => env.DB.prepare('SELECT * FROM subscriptions WHERE id = ?').bind(id).first<Row>()
+
+export const rowsOf = async (env: Env, discordId: string) =>
+  (await env.DB.prepare('SELECT * FROM subscriptions WHERE discord_id = ? ORDER BY created_at, id').bind(discordId).all<Row>()).results
+
+// Two tabs can end in two subscriptions. The older one stays, if PayPal agrees it is still running.
+async function cancelIfSecond(env: Env, fetcher: typeof fetch, row: Row) {
+  const older = (await rowsOf(env, row.discord_id)).filter(
+    (r) => r.status === 'ACTIVE' && !r.revoked_at && (r.created_at < row.created_at || (r.created_at === row.created_at && r.id < row.id)),
+  )
+  for (const other of older) {
+    if ((await getSubscription(env, fetcher, other.id))?.status !== 'ACTIVE') continue
+    await cancelSubscription(env, fetcher, row.id)
+    const claim = await env.DB.prepare("UPDATE subscriptions SET status = 'CANCELLED' WHERE id = ? AND status = 'ACTIVE'").bind(row.id).run()
+    if (claim.meta.changes) await alert(env, 'Duplicate Supporter subscription', `Discord ${row.discord_id} paid twice. ${row.id} was cancelled: refund it in PayPal. ${other.id} stays.`)
+    return
+  }
+}
+
+// Due again in an hour, without getting ahead of everyone else in the queue.
+const retryNextRun = (env: Env, id: string, now: Date) =>
+  env.DB.prepare('UPDATE subscriptions SET checked_at = ? WHERE id = ?').bind(ago(now, 23 / 24), id).run()
+
+// Gives or takes the role according to every subscription of the person, then welcomes them once.
+async function applyRole(env: Env, fetcher: typeof fetch, id: string, discordId: string, now: Date) {
+  const rows = await rowsOf(env, discordId)
+  const wanted = rows.some((r) => entitles(r, now))
+  if (!wanted && !rows.some((r) => r.has_role)) return
+  try {
+    await setRole(env, fetcher, discordId, wanted)
+  } catch (error) {
+    // Leaving the server is normal: the daily review or signing in again brings the role back.
+    if (wanted && String(error).includes('10007')) return
+    await retryNextRun(env, id, now)
+    const claim = await env.DB.prepare('UPDATE subscriptions SET alerted_at = ? WHERE id = ? AND (alerted_at IS NULL OR alerted_at <= ?)')
+      .bind(now.toISOString(), id, ago(now, 1))
+      .run()
+    if (claim.meta.changes) {
+      await alert(env, 'Supporter role needs attention', `Could not ${wanted ? 'add' : 'remove'} the role of Discord ${discordId} (${id}): ${error}`)
+    }
+    return
+  }
+  for (const r of rows) {
+    await env.DB.prepare('UPDATE subscriptions SET has_role = ? WHERE id = ?').bind(entitles(r, now) ? 1 : 0, r.id).run()
+  }
+  if (!wanted) return
+
+  // Claim before sending so two simultaneous requests cannot both welcome.
+  const claim = await env.DB.prepare(
+    `UPDATE subscriptions SET welcomed_at = ? WHERE id = ?
+     AND NOT EXISTS (SELECT 1 FROM subscriptions WHERE discord_id = ? AND welcomed_at IS NOT NULL)`,
+  )
+    .bind(now.toISOString(), id, discordId)
+    .run()
+  if (!claim.meta.changes) return
+  try {
+    await sendWelcome(env, fetcher, discordId)
+  } catch (error) {
+    console.error('welcome not sent', error)
+    await env.DB.prepare('UPDATE subscriptions SET welcomed_at = NULL WHERE id = ?').bind(id).run()
+    await retryNextRun(env, id, now)
+  }
+}
+
+/** Makes the row and the Discord role match what PayPal says. Safe to repeat and to run out of order. */
+export async function sync(env: Env, fetcher: typeof fetch, id: string, now = new Date()): Promise<Row | null> {
+  const sub = await getSubscription(env, fetcher, id)
+  if (!sub || !/^\d{17,20}$/.test(sub.custom_id ?? '')) return null
+  // Only new rows are held to the current plan and price: a plan change must not orphan who already pays.
+  if ((sub.plan_id !== env.PAYPAL_PLAN_ID || sub.plan_overridden) && !(await find(env, id))) return null
+
+  await env.DB.prepare(
+    `INSERT INTO subscriptions (id, discord_id, status, paid_until, checked_at, created_at) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT (id) DO UPDATE SET status = excluded.status,
+       paid_until = COALESCE(excluded.paid_until, subscriptions.paid_until), checked_at = excluded.checked_at`,
+  )
+    .bind(id, sub.custom_id, sub.status, paidUntil(sub.billing_info?.last_payment?.time), now.toISOString(), now.toISOString())
+    .run()
+
+  const row = (await find(env, id))!
+  if (row.status === 'ACTIVE') await cancelIfSecond(env, fetcher, row)
+  await applyRole(env, fetcher, id, row.discord_id, now)
+  return find(env, id)
+}
+
+/** Refund or chargeback: the paid period is void. */
+export async function revoke(env: Env, fetcher: typeof fetch, id: string, now = new Date()) {
+  const mark = () =>
+    env.DB.prepare('UPDATE subscriptions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').bind(now.toISOString(), id).run()
+  if (!(await find(env, id)) && !(await sync(env, fetcher, id, now))) return
+  if ((await mark()).meta.changes) {
+    const { discord_id } = (await find(env, id))!
+    await alert(env, 'Supporter refund or chargeback', `${id} (Discord ${discord_id}) was refunded or charged back. It loses its role and is cancelled.`)
+    await applyRole(env, fetcher, id, discord_id, now)
+  }
+  // If this fails, PayPal retries the webhook.
+  await cancelSubscription(env, fetcher, id)
+  await sync(env, fetcher, id, now)
+}
+
+const BATCH = 10 // ponytail: about 240 subscriptions a day; raise it (or page) past that
+
+export async function reconcile(env: Env, fetcher: typeof fetch = fetch, now = new Date()) {
+  if (!configured(env)) return
+  const at = now.toISOString()
+  const { results } = await env.DB.prepare(
+    `SELECT id FROM subscriptions
+     WHERE (has_role = 1 AND paid_until <= ?1)
+        OR (checked_at <= ?2
+            AND NOT (status = 'APPROVAL_PENDING' AND created_at <= ?3)
+            AND NOT (status IN ('CANCELLED', 'EXPIRED') AND has_role = 0 AND COALESCE(paid_until, '') <= ?1))
+     ORDER BY (has_role = 1 AND paid_until <= ?1) DESC, checked_at
+     LIMIT ?4`,
+  )
+    .bind(at, ago(now, 1), ago(now, 3), BATCH)
+    .all<{ id: string }>()
+
+  for (const { id } of results) {
+    try {
+      // Mark first, so one broken row cannot hold the front of the queue.
+      await env.DB.prepare('UPDATE subscriptions SET checked_at = ? WHERE id = ?').bind(at, id).run()
+      await sync(env, fetcher, id, now)
+    } catch (error) {
+      console.error('reconcile', id, error)
+    }
+  }
+}
+
+const reply = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'cache-control': 'no-store' } })
+
+const setCookie = (name: string, value: string, seconds: number) =>
+  `${name}=${value}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${seconds}`
+
+function redirect(to: string, ...cookies: string[]) {
+  const headers = new Headers({ location: to, 'cache-control': 'no-store' })
+  for (const value of cookies) headers.append('set-cookie', value)
+  return new Response(null, { status: 302, headers })
+}
+
+async function callback(env: Env, fetcher: typeof fetch, request: Request, origin: string) {
+  const query = new URL(request.url).searchParams
+  const code = query.get('code')
+  const state = query.get('state')
+  const failed = () => redirect(`${origin}/supporter?error=signin`, setCookie('state', '', 0))
+  if (!code || !state || cookie(request.headers.get('cookie'), 'state') !== state) return failed()
+  let signedIn
+  try {
+    signedIn = await exchangeCode(env, fetcher, code, `${origin}/api/auth/callback`)
+  } catch (error) {
+    console.error('sign-in', error)
+    return failed()
+  }
+  try {
+    await joinGuild(env, fetcher, signedIn.user.id, signedIn.accessToken)
+  } catch (error) {
+    console.error('join server', error) // the role step will report it if they are really missing
+  }
+  const session = await signSession(signedIn.user, env.SESSION_SECRET!, new Date())
+  return redirect(`${origin}/supporter`, setCookie('session', session, SESSION_SECONDS), setCookie('state', '', 0))
+}
+
+async function view(env: Env, user: User) {
+  const now = new Date()
+  const all = await rowsOf(env, user.id)
+  const rows = all.filter((r) => entitles(r, now))
+  const active = rows.find((r) => r.status === 'ACTIVE')
+  const row = active ?? rows.sort((a, b) => (b.paid_until ?? '').localeCompare(a.paid_until ?? ''))[0]
+  return {
+    user,
+    status: active
+      ? 'active'
+      : row
+        ? 'cancelled'
+        : all.some((r) => r.status === 'ACTIVE' && !r.revoked_at)
+          ? 'pending' // approved, first payment not confirmed
+          : all.at(-1)?.status === 'SUSPENDED'
+            ? 'suspended'
+            : 'none',
+    until: row?.paid_until ?? null,
+    roleOk: !row || rows.some((r) => r.has_role),
+  }
+}
+
+// What is stale and can still change gets read again. The id in the URL counts only if it is theirs.
+// `strict`: a row that cannot be read throws, so that nobody subscribes twice on old information.
+async function refresh(env: Env, fetcher: typeof fetch, user: User, returned: string | null, strict: boolean) {
+  const now = new Date()
+  const ids = new Set(
+    (await rowsOf(env, user.id))
+      .filter((r) => {
+        if (r.id === returned) return true
+        if (r.checked_at > new Date(now.getTime() - 60_000).toISOString()) return false
+        if (r.status === 'APPROVAL_PENDING') return r.created_at > ago(now, 3)
+        return !['CANCELLED', 'EXPIRED'].includes(r.status) || Boolean(r.has_role) || entitles(r, now)
+      })
+      .map((r) => r.id),
+  )
+  for (const id of ids) {
+    try {
+      await sync(env, fetcher, id)
+    } catch (error) {
+      if (strict) throw error
+      console.error('refresh', id, error)
+    }
+  }
+}
+
+const MAX_ATTEMPTS = 5 // unapproved checkouts per day
+
+async function subscribe(env: Env, fetcher: typeof fetch, user: User, origin: string) {
+  await refresh(env, fetcher, user, null, true)
+  const rows = await rowsOf(env, user.id)
+  if (rows.some((r) => r.status === 'ACTIVE' || entitles(r, new Date()))) {
+    return reply({ error: 'You already have a subscription. Reload the page to see it.' }, 409)
+  }
+  const dayAgo = ago(new Date(), 1)
+  if (rows.filter((r) => r.status === 'APPROVAL_PENDING' && r.created_at > dayAgo).length >= MAX_ATTEMPTS) {
+    return reply({ error: 'Too many attempts. Please try again tomorrow.' }, 429)
+  }
+  for (const r of rows.filter((r) => r.status === 'SUSPENDED')) await cancelSubscription(env, fetcher, r.id)
+  const { id, url } = await createSubscription(env, fetcher, user.id, origin)
+  const at = new Date().toISOString()
+  await env.DB.prepare('INSERT INTO subscriptions (id, discord_id, status, checked_at, created_at) VALUES (?, ?, ?, ?, ?)')
+    .bind(id, user.id, 'APPROVAL_PENDING', at, at)
+    .run()
+  return reply({ url })
+}
+
+async function cancel(env: Env, fetcher: typeof fetch, user: User) {
+  const active = (await rowsOf(env, user.id)).filter((r) => r.status === 'ACTIVE')
+  if (!active.length) return reply({ error: 'You have no active subscription.' }, 404)
+  for (const r of active) {
+    // Read the last payment before cancelling, so the paid period is on record.
+    await sync(env, fetcher, r.id)
+    await cancelSubscription(env, fetcher, r.id)
+    await sync(env, fetcher, r.id)
+  }
+  return reply(await view(env, user))
+}
+
+type Event = { event_type?: string; resource?: { id?: string; billing_agreement_id?: string; sale_id?: string } }
+
+async function webhook(env: Env, fetcher: typeof fetch, request: Request) {
+  const header = (name: string) => request.headers.get(`paypal-${name}`) ?? ''
+  // Without them it cannot be genuine: refuse before spending calls on it.
+  if (['auth-algo', 'cert-url', 'transmission-id', 'transmission-sig', 'transmission-time'].some((n) => !header(n))) {
+    return reply({ error: 'Invalid signature.' }, 400)
+  }
+  const raw = await request.text()
+  let event: Event
+  try {
+    event = JSON.parse(raw)
+  } catch {
+    return reply({ error: 'Invalid request.' }, 400)
+  }
+  const call = await api(env, fetcher)
+  const signed = JSON.stringify({
+    auth_algo: header('auth-algo'),
+    cert_url: header('cert-url'),
+    transmission_id: header('transmission-id'),
+    transmission_sig: header('transmission-sig'),
+    transmission_time: header('transmission-time'),
+    webhook_id: env.PAYPAL_WEBHOOK_ID,
+  })
+  // The event goes in as the bytes received: re-serialising it can break the signature.
+  const check = await call('/v1/notifications/verify-webhook-signature', 'POST', `${signed.slice(0, -1)},"webhook_event":${raw}}`)
+  if (!check.ok) throw new Error(`PayPal verify webhook: ${check.status}`)
+  if (((await check.json()) as { verification_status?: string }).verification_status !== 'SUCCESS') {
+    return reply({ error: 'Invalid signature.' }, 400)
+  }
+
+  const type = event.event_type ?? ''
+  const resource = event.resource ?? {}
+  const refunded = type === 'PAYMENT.SALE.REFUNDED' || type === 'PAYMENT.SALE.REVERSED'
+  let id = type.startsWith('BILLING.SUBSCRIPTION.') ? resource.id : resource.billing_agreement_id
+
+  // Refunds and reversals do not always say which subscription: go through the sale.
+  if (refunded && !id) {
+    const read = async (path: string) => {
+      const res = await call(path, 'GET')
+      if (res.status === 404) return {} as { sale_id?: string; billing_agreement_id?: string }
+      if (!res.ok) throw new Error(`PayPal ${path}: ${res.status}`)
+      return (await res.json()) as { sale_id?: string; billing_agreement_id?: string }
+    }
+    let sale = resource.sale_id
+    if (!sale && type === 'PAYMENT.SALE.REFUNDED') sale = (await read(`/v1/payments/refund/${encodeURIComponent(resource.id ?? '')}`)).sale_id
+    else sale ??= resource.id
+    if (sale) id = (await read(`/v1/payments/sale/${encodeURIComponent(sale)}`)).billing_agreement_id
+    if (!id) {
+      await alert(env, 'Unmatched PayPal refund', `${type} ${resource.id} could not be matched to a subscription. Check it in PayPal and remove the role by hand if needed.`)
+    }
+  }
+  if (id) {
+    if (refunded) await revoke(env, fetcher, id)
+    else await sync(env, fetcher, id)
+  }
+  return reply({ ok: true })
+}
+
+/** The supporter routes, or null for anything else. */
+export async function route(request: Request, env: Env, fetcher: typeof fetch): Promise<Response | null> {
+  const { pathname, searchParams, origin: requestOrigin } = new URL(request.url)
+  if (!/^\/api\/(auth|supporter|paypal)(\/|$)/.test(pathname)) return null
+  if (!configured(env)) return reply({ error: 'Supporter subscriptions are not available yet.' }, 503)
+  const name = `${request.method} ${pathname}`
+  const origin = env.SITE_URL || requestOrigin
+
+  if (name === 'GET /api/auth/discord') {
+    const state = crypto.randomUUID()
+    return redirect(authorizeUrl(env, `${origin}/api/auth/callback`, state), setCookie('state', state, 600))
+  }
+  if (name === 'GET /api/auth/callback') return callback(env, fetcher, request, origin)
+  if (name === 'POST /api/paypal/webhook') return webhook(env, fetcher, request)
+
+  if (request.method === 'POST' && request.headers.get('origin') !== origin) return reply({ error: 'Forbidden.' }, 403)
+  if (name === 'POST /api/auth/logout') {
+    const res = reply({ user: null })
+    res.headers.append('set-cookie', setCookie('session', '', 0))
+    return res
+  }
+  const user = await readSession(request.headers.get('cookie'), env.SESSION_SECRET!, new Date())
+  if (name === 'GET /api/supporter') {
+    if (!user) return reply({ user: null })
+    await refresh(env, fetcher, user, searchParams.get('subscription_id'), false)
+    return reply(await view(env, user))
+  }
+  if (name === 'POST /api/supporter/subscribe') return user ? subscribe(env, fetcher, user, origin) : reply({ error: 'Sign in first.' }, 401)
+  if (name === 'POST /api/supporter/cancel') return user ? cancel(env, fetcher, user) : reply({ error: 'Sign in first.' }, 401)
+  return null
+}

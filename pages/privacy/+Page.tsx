@@ -30,35 +30,48 @@ export default function Page() {
         bank details are entered on PayPal and never reach this site.
       </p>
 
-      <h2>3. What it is used for</h2>
+      <h2>3. What this website stores when you subscribe</h2>
+      <ul>
+        <li>Your Discord account ID.</li>
+        <li>The PayPal subscription ID, its status and the dates.</li>
+      </ul>
       <p>
-        To confirm the payment, create your coupon, send the thank-you email, show your message and solve problems
-        with your order. Your data is not sold or used for advertising.
+        Signing in with Discord shares your account ID and name, and lets the site add you to my server. Your email is
+        not requested. Nothing about subscribers is shown on this site; the welcome message and the role are visible on
+        the Discord server.
       </p>
 
-      <h2>4. Services involved</h2>
+      <h2>4. What it is used for</h2>
+      <p>
+        To confirm the payment, create your coupon, send the thank-you email, show your message and solve problems
+        with your order, and to give or remove the Supporter role. Your data is not sold or used for advertising.
+      </p>
+
+      <h2>5. Services involved</h2>
       <ul>
         <li>PayPal processes the payment.</li>
+        <li>Discord signs you in, holds the role and shows the welcome message.</li>
         <li>Cloudflare hosts the site and database, sends the email, keeps server logs and may collect visit statistics.</li>
         <li>voxel.shop creates the coupon. It receives the code, discount and plugin, not your personal data.</li>
         <li>Google Fonts serves the fonts, so Google receives your IP address when a page loads.</li>
       </ul>
       <p>These providers may process data outside your country, under their own privacy policies.</p>
 
-      <h2>5. Cookies</h2>
+      <h2>6. Cookies</h2>
       <p>
-        This site does not set its own cookies for advertising or tracking. Cloudflare and PayPal may use cookies
-        needed for security and payments.
+        This site sets no cookies for advertising or tracking. If you sign in with Discord, it sets a session cookie
+        with your account ID and name for 30 days, and a short-lived one during sign-in. Cloudflare and PayPal may use
+        cookies needed for security and payments.
       </p>
 
-      <h2>6. How long it is kept, and your choices</h2>
+      <h2>7. How long it is kept, and your choices</h2>
       <p>
-        Coffee records are not deleted automatically. You can ask to see, correct or delete your data, or to
+        Coffee and subscription records are not deleted automatically. You can ask to see, correct or delete your data, or to
         remove your message from the wall, by <a href={CONTACT}>contacting me on voxel.shop</a>. Some records may
         need to be kept where the law requires it. Please do not send personal data in a public GitHub issue.
       </p>
 
-      <h2>7. Changes</h2>
+      <h2>8. Changes</h2>
       <p>This policy may change; the date above shows the latest version.</p>
     </LegalPage>
   )

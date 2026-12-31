@@ -17,10 +17,11 @@ You can expect an acknowledgement within a few days.
 ## Scope
 
 A static site plus a small Cloudflare Worker that takes payments through PayPal and stores
-donor names, messages and email addresses in D1. There are no user accounts.
+donor names, messages and email addresses in D1. Supporters sign in with Discord; their account and
+subscription IDs are stored, and a bot gives them a role.
 
 In scope, for example: getting a coupon or publishing a message without paying, reading
-donor emails, script injection, redirecting payments, leaking the Worker's secrets, or a
+donor emails, getting the Supporter role without paying, forging a session or a PayPal webhook, script injection, redirecting payments, leaking the Worker's secrets, or a
 compromised dependency or build pipeline.
 
 Out of scope: vulnerabilities in PayPal, voxel.shop, Cloudflare or linked sites.

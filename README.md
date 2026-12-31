@@ -13,13 +13,14 @@
 A small site with links to [SpigotMC](https://www.spigotmc.org/members/353854/),
 [voxel.shop](https://voxel.shop/user/6851) and [SimpleCoreAPI](https://github.com/Im-Fran/SimpleCoreAPI).
 Visitors can buy a coffee with PayPal, leave a public message and, from US$5, get a discount on a
-Minecraft plugin.
+Minecraft plugin. A monthly subscription gives a Supporter role on Discord.
 
 ## ✨ Features
 
 - **Coffee with PayPal:** US$3 to US$500, confirmed on the server before anything is rewarded.
 - **Coffee wall:** public name, message and amount, with a running total; emails are never shown.
 - **Automatic rewards:** thank-you email and single-use voxel.shop coupons.
+- **Supporter subscription:** sign in with Discord, pay US$8.99/month with PayPal, get the role while it is paid ([setup](docs/DEPLOY.md#supporter-subscriptions)).
 - **Pre-rendered pages** served by one Cloudflare Worker.
 
 ## 🛠 Tech Stack
@@ -101,10 +102,10 @@ coupon or a thank-you could not be delivered; reloading `/thanks?token=ORDER_ID`
 ## 🗂 Project layout
 
 ```
-pages/                 landing page, /thanks, /terms, /privacy, styles
+pages/                 landing page, /thanks, /supporter, /terms, /privacy, styles
 components/            coffee dialog, wall, SVG icons
 shared/                amount rules and plugin list, used by page and Worker
-worker/                API: PayPal, voxel.shop, email, D1
+worker/                API: PayPal, voxel.shop, Discord, email, D1
 migrations/            database schema
 scripts/               release tag and deploy checks
 wrangler.jsonc         Worker and environment configuration

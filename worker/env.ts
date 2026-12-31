@@ -21,4 +21,14 @@ export type Env = {
   ENVIRONMENT?: string
   /** Public origin for PayPal to return to. Only needed when it differs from the request's (local dev). */
   SITE_URL?: string
+  // Supporter subscriptions. All nine must be set, or the feature stays off.
+  DISCORD_CLIENT_ID?: string
+  DISCORD_CLIENT_SECRET?: string
+  DISCORD_BOT_TOKEN?: string
+  DISCORD_GUILD_ID?: string
+  DISCORD_SUPPORTER_ROLE_ID?: string
+  DISCORD_SUPPORTER_CHANNEL_ID?: string
+  PAYPAL_PLAN_ID?: string
+  PAYPAL_WEBHOOK_ID?: string
+  SESSION_SECRET?: string
 }

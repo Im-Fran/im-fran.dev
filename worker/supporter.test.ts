@@ -1,0 +1,500 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
+import { test } from 'node:test'
+import type { Env } from './env.ts'
+import { handle } from './index.ts'
+import { signSession } from './session.ts'
+import { reconcile, revoke, sync } from './supporter.ts'
+
+const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status })
+const at = (iso: string) => new Date(iso)
+const NOW = at('2027-01-10T00:00:00Z')
+const DAY = 24 * 60 * 60 * 1000
+const FRAN = '100000000000000001'
+const SIGNED = Object.fromEntries(
+  ['auth-algo', 'cert-url', 'transmission-id', 'transmission-sig', 'transmission-time'].map((n) => [`paypal-${n}`, 't1']),
+)
+
+type Sub = { status: string; custom_id: string; plan_id: string; billing_info?: { last_payment?: { time: string } } }
+
+function setup() {
+  const sqlite = new DatabaseSync(':memory:')
+  sqlite.exec(readFileSync(new URL('../migrations/0002_subscriptions.sql', import.meta.url), 'utf8'))
+  const state = {
+    subs: new Map<string, Sub>(),
+    discord: [] as string[],
+    mails: [] as { to: string; subject: string; text: string }[],
+    cancelled: [] as string[],
+    roleDown: false,
+    welcomeDown: false,
+    broken: '',
+    signature: 'SUCCESS',
+    verifyBody: '',
+    memberGone: false,
+    cancelDown: false,
+    refund: {} as Record<string, unknown>,
+    created: undefined as any,
+    authorized: '',
+  }
+  const env: Env = {
+    DB: {
+      prepare: (sql) => ({
+        bind: (...args: any[]) => ({
+          first: async <T>() => (sqlite.prepare(sql).get(...args) as T) ?? null,
+          all: async <T>() => ({ results: sqlite.prepare(sql).all(...args) as T[] }),
+          run: async () => ({ meta: { changes: Number(sqlite.prepare(sql).run(...args).changes) } }),
+        }),
+      }),
+    },
+    EMAIL: { send: async (mail) => void state.mails.push(mail) },
+    PAYPAL_CLIENT_ID: 'id',
+    PAYPAL_SECRET: 'secret',
+    VOXEL_API_KEY: 'key',
+    PAYPAL_ENV: 'sandbox',
+    MAIL_FROM: 'coffee@example.com',
+    NOTIFY_EMAIL: 'owner@example.com',
+    DISCORD_CLIENT_ID: 'client',
+    DISCORD_CLIENT_SECRET: 'client-secret',
+    DISCORD_BOT_TOKEN: 'bot',
+    DISCORD_GUILD_ID: 'guild',
+    DISCORD_SUPPORTER_ROLE_ID: 'role',
+    DISCORD_SUPPORTER_CHANNEL_ID: 'channel',
+    PAYPAL_PLAN_ID: 'P-PLAN',
+    PAYPAL_WEBHOOK_ID: 'WH',
+    SESSION_SECRET: 'session-secret',
+  }
+
+  const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input)
+    const method = init?.method ?? 'GET'
+    if (url.endsWith('/v1/oauth2/token')) return json({ access_token: 't' })
+    const found = url.match(/\/v1\/billing\/subscriptions\/([^/]+)(\/cancel)?$/)
+    if (found) {
+      const [, id, cancel] = found
+      if (id === state.broken) return json({}, 500)
+      const sub = state.subs.get(id)
+      if (!sub) return json({}, 404)
+      if (!cancel) return json({ id, ...sub })
+      if (sub.status === 'CANCELLED') return json({}, 422)
+      if (state.cancelDown) return json({}, 500)
+      state.cancelled.push(id)
+      sub.status = 'CANCELLED'
+      return new Response(null, { status: 204 })
+    }
+    if (url.endsWith('/v1/notifications/verify-webhook-signature')) {
+      state.verifyBody = String(init?.body)
+      return json({ verification_status: state.signature })
+    }
+    if (url.endsWith('/v1/billing/subscriptions')) {
+      state.created = JSON.parse(String(init?.body))
+      return json({ id: 'I-NEW', links: [{ rel: 'approve', href: 'https://paypal.test/approve' }] }, 201)
+    }
+    if (url.endsWith('/v1/payments/sale/SALE1')) return json({ billing_agreement_id: 'I-1' })
+    if (url.includes('/v1/payments/refund/')) return json(state.refund)
+    if (url.includes('/v1/payments/sale/')) return json({}, 404)
+    if (url.endsWith('/oauth2/token')) return json({ access_token: 'user-token' })
+    if (url.endsWith('/users/@me')) return json({ id: FRAN, username: 'fran', global_name: 'Fran' })
+    if (url.startsWith('https://discord.com/')) {
+      const path = url.replace('https://discord.com/api/v10', '')
+      if (path.includes('/roles/') && state.memberGone) return json({ code: 10007 }, 404)
+      if (path.includes('/roles/') && state.roleDown) return json({ code: 50013 }, 403)
+      if (path.includes('/messages') && state.welcomeDown) return json({ code: 50001 }, 403)
+      state.discord.push(`${method} ${path}`)
+      return new Response(null, { status: 204 })
+    }
+    throw new Error(`unexpected ${url}`)
+  }) as typeof fetch
+
+  const add = (id: string, status = 'ACTIVE', paid = '2027-01-05T00:00:00Z', who = FRAN) =>
+    state.subs.set(id, { status, custom_id: who, plan_id: 'P-PLAN', billing_info: { last_payment: { time: paid } } })
+  const row = (id: string) => sqlite.prepare('SELECT * FROM subscriptions WHERE id = ?').get(id) as any
+  const welcomes = () => state.discord.filter((c) => c.includes('/messages')).length
+  const roles = () => state.discord.filter((c) => c.includes('/roles/')).map((c) => c.split(' ')[0])
+  // `who`: send that person's session cookie. `origin: null`: no Origin header.
+  const call = async (
+    method: string,
+    path: string,
+    { who, origin = 'https://site.test', body, headers = {} }: { who?: string; origin?: string | null; body?: string; headers?: Record<string, string> } = {},
+  ) => {
+    const all: Record<string, string> = { ...headers }
+    if (who) all.cookie = `session=${await signSession({ id: who, name: 'fran' }, env.SESSION_SECRET!, new Date())}`
+    if (origin) all.origin = origin
+    const res = await handle(new Request(`https://site.test${path}`, { method, headers: all, body }), env, fetcher)
+    const text = await res.text()
+    return { status: res.status, data: text ? JSON.parse(text) : null, headers: res.headers }
+  }
+  const hook = (event_type: string, resource: unknown) =>
+    call('POST', '/api/paypal/webhook', {
+      origin: null,
+      body: JSON.stringify({ event_type, resource }),
+      headers: SIGNED,
+    })
+  return { env, fetcher, state, sqlite, add, row, welcomes, roles, call, hook }
+}
+
+// Route tests run on the real clock.
+const recent = () => new Date(Date.now() - DAY).toISOString()
+
+test('an active subscription gets the role and one welcome', async () => {
+  const s = setup()
+  s.add('I-1')
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  assert.equal(s.welcomes(), 1)
+  assert.deepEqual(s.roles(), ['PUT', 'PUT'])
+  assert.equal(s.row('I-1').has_role, 1)
+  assert.equal(s.row('I-1').paid_until, '2027-02-05T00:00:00.000Z')
+})
+
+test('two syncs at once welcome once', async () => {
+  const s = setup()
+  s.add('I-1')
+  await Promise.all([sync(s.env, s.fetcher, 'I-1', NOW), sync(s.env, s.fetcher, 'I-1', NOW)])
+  assert.equal(s.welcomes(), 1)
+})
+
+test('cancelled keeps the role until the paid date, then the cron removes it', async () => {
+  const s = setup()
+  s.add('I-1')
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  s.state.subs.get('I-1')!.status = 'CANCELLED'
+  delete s.state.subs.get('I-1')!.billing_info
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  assert.equal(s.row('I-1').has_role, 1)
+  await reconcile(s.env, s.fetcher, at('2027-02-05T01:00:00Z'))
+  assert.equal(s.roles().at(-1), 'DELETE')
+  assert.equal(s.row('I-1').has_role, 0)
+})
+
+test('a failed Discord call keeps the subscription, alerts once, and the next run grants the role', async () => {
+  const s = setup()
+  s.add('I-1')
+  s.state.roleDown = true
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  assert.equal(s.row('I-1').has_role, 0)
+  assert.equal(s.welcomes(), 0)
+  assert.equal(s.state.mails.length, 1)
+  s.state.roleDown = false
+  await reconcile(s.env, s.fetcher, at('2027-01-10T01:00:00Z'))
+  assert.equal(s.row('I-1').has_role, 1)
+  assert.equal(s.welcomes(), 1)
+})
+
+test('a failed welcome is sent on the next sync', async () => {
+  const s = setup()
+  s.add('I-1')
+  s.state.welcomeDown = true
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  assert.equal(s.row('I-1').welcomed_at, null)
+  s.state.welcomeDown = false
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  assert.equal(s.welcomes(), 1)
+})
+
+test('revoke removes the role and a later sync does not restore it', async () => {
+  const s = setup()
+  s.add('I-1')
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  await revoke(s.env, s.fetcher, 'I-1', NOW)
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  assert.deepEqual(s.state.cancelled, ['I-1'])
+  assert.equal(s.row('I-1').has_role, 0)
+  assert.equal(s.roles().at(-1), 'DELETE')
+  assert.match(s.state.mails[0].text, /refund|chargeback/i)
+})
+
+test('a second active subscription is cancelled and the owner alerted', async () => {
+  const s = setup()
+  s.add('I-1')
+  s.add('I-2')
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  await sync(s.env, s.fetcher, 'I-2', at('2027-01-10T00:01:00Z'))
+  assert.deepEqual(s.state.cancelled, ['I-2'])
+  assert.equal(s.state.mails.length, 1)
+  assert.equal(s.welcomes(), 1)
+})
+
+test('a stale active row does not cancel the new subscription', async () => {
+  const s = setup()
+  s.add('I-1')
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  s.state.subs.get('I-1')!.status = 'CANCELLED' // the webhook was lost
+  s.add('I-2')
+  await sync(s.env, s.fetcher, 'I-2', at('2027-01-10T00:01:00Z'))
+  assert.deepEqual(s.state.cancelled, [])
+})
+
+test('another plan, a bad custom_id or an unknown id is ignored', async () => {
+  const s = setup()
+  s.add('I-1')
+  s.state.subs.get('I-1')!.plan_id = 'P-OTHER'
+  s.add('I-2', 'ACTIVE', undefined, 'not-a-snowflake')
+  for (const id of ['I-1', 'I-2', 'I-NOPE']) assert.equal(await sync(s.env, s.fetcher, id, NOW), null)
+  assert.deepEqual(s.state.discord, [])
+})
+
+test('subscribing again later does not welcome again', async () => {
+  const s = setup()
+  s.add('I-1')
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  s.state.subs.get('I-1')!.status = 'CANCELLED'
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  s.add('I-2', 'ACTIVE', '2027-03-01T00:00:00Z')
+  await sync(s.env, s.fetcher, 'I-2', at('2027-03-01T00:00:00Z'))
+  assert.equal(s.welcomes(), 1)
+})
+
+test('the cron takes at most 10, skips the finished ones and survives a failure', async () => {
+  const s = setup()
+  for (let i = 0; i < 12; i++) {
+    const who = `1000000000000001${String(i).padStart(2, '0')}`
+    s.add(`I-${i}`, 'ACTIVE', '2027-01-05T00:00:00Z', who)
+    await sync(s.env, s.fetcher, `I-${i}`, NOW)
+  }
+  s.state.broken = 'I-0'
+  s.state.discord.length = 0
+  await reconcile(s.env, s.fetcher, new Date(NOW.getTime() + 2 * DAY))
+  assert.equal(s.roles().length, 9)
+
+  s.sqlite.exec("UPDATE subscriptions SET status = 'APPROVAL_PENDING', has_role = 0, paid_until = NULL")
+  s.state.discord.length = 0
+  await reconcile(s.env, s.fetcher, new Date(NOW.getTime() + 30 * DAY))
+  assert.deepEqual(s.state.discord, [])
+})
+
+test('the cron does nothing until configured', async () => {
+  const s = setup()
+  s.add('I-1')
+  await reconcile({ ...s.env, DISCORD_BOT_TOKEN: undefined }, s.fetcher, NOW)
+  assert.deepEqual(s.state.discord, [])
+})
+
+test('not configured: supporter routes answer 503 and the rest still works', async () => {
+  const s = setup()
+  s.env.DISCORD_BOT_TOKEN = undefined
+  const res = await s.call('GET', '/api/supporter')
+  assert.equal(res.status, 503)
+  assert.match(res.data.error, /not available yet/)
+  assert.equal((await s.call('GET', '/api/version')).status, 200)
+})
+
+test('sign-in round trip joins the server and sets a session', async () => {
+  const s = setup()
+  const out = await s.call('GET', '/api/auth/discord', { origin: null })
+  assert.equal(out.status, 302)
+  const to = new URL(out.headers.get('location')!)
+  assert.equal(to.searchParams.get('scope'), 'identify guilds.join')
+  assert.equal(to.searchParams.get('redirect_uri'), 'https://site.test/api/auth/callback')
+  const state = to.searchParams.get('state')!
+
+  const back = await s.call('GET', `/api/auth/callback?code=c&state=${state}`, { origin: null, headers: { cookie: `state=${state}` } })
+  assert.equal(back.status, 302)
+  assert.equal(back.headers.get('location'), 'https://site.test/supporter')
+  const session = back.headers.getSetCookie().find((c) => c.startsWith('session='))!
+  assert.match(session, /HttpOnly; Secure; SameSite=Lax/)
+  assert.deepEqual(s.state.discord, [`PUT /guilds/guild/members/${FRAN}`])
+  const me = await s.call('GET', '/api/supporter', { headers: { cookie: session.split(';')[0] } })
+  assert.deepEqual(me.data, { user: { id: FRAN, name: 'Fran' }, status: 'none', until: null, roleOk: true })
+})
+
+test('a wrong or missing state sets no session', async () => {
+  const s = setup()
+  for (const headers of [{}, { cookie: 'state=other' }] as Record<string, string>[]) {
+    const res = await s.call('GET', '/api/auth/callback?code=c&state=abc', { origin: null, headers })
+    assert.equal(res.headers.get('location'), 'https://site.test/supporter?error=signin')
+    assert.ok(!res.headers.getSetCookie().some((c) => c.startsWith('session=')))
+  }
+})
+
+test('subscribing needs a session and the same origin', async () => {
+  const s = setup()
+  assert.equal((await s.call('POST', '/api/supporter/subscribe')).status, 401)
+  assert.equal((await s.call('POST', '/api/supporter/subscribe', { who: FRAN, origin: 'https://evil.test' })).status, 403)
+  assert.equal((await s.call('POST', '/api/supporter/subscribe', { who: FRAN, origin: null })).status, 403)
+  assert.equal(s.state.created, undefined)
+})
+
+test('subscribe, return from PayPal, get the role; a second subscribe is refused', async () => {
+  const s = setup()
+  const res = await s.call('POST', '/api/supporter/subscribe', { who: FRAN })
+  assert.deepEqual(res.data, { url: 'https://paypal.test/approve' })
+  assert.equal(s.state.created.custom_id, FRAN)
+  assert.equal(s.state.created.application_context.return_url, 'https://site.test/supporter')
+  assert.equal(s.row('I-NEW').status, 'APPROVAL_PENDING')
+
+  s.add('I-NEW', 'ACTIVE', recent())
+  const me = await s.call('GET', '/api/supporter?subscription_id=I-NEW', { who: FRAN })
+  assert.equal(me.data.status, 'active')
+  assert.equal(me.data.roleOk, true)
+  assert.equal(s.welcomes(), 1)
+  assert.equal((await s.call('POST', '/api/supporter/subscribe', { who: FRAN })).status, 409)
+})
+
+test('the subscription_id of someone else is not synced', async () => {
+  const s = setup()
+  s.add('I-OTHER', 'ACTIVE', recent(), '200000000000000002')
+  const me = await s.call('GET', '/api/supporter?subscription_id=I-OTHER', { who: FRAN })
+  assert.equal(me.data.status, 'none')
+  assert.deepEqual(s.state.discord, [])
+})
+
+test('cancel keeps access until the paid date', async () => {
+  const s = setup()
+  assert.equal((await s.call('POST', '/api/supporter/cancel', { who: FRAN })).status, 404)
+  s.add('I-1', 'ACTIVE', recent())
+  await sync(s.env, s.fetcher, 'I-1')
+  const res = await s.call('POST', '/api/supporter/cancel', { who: FRAN })
+  assert.equal(res.data.status, 'cancelled')
+  assert.ok(res.data.until > new Date().toISOString())
+  assert.deepEqual(s.state.cancelled, ['I-1'])
+  assert.equal(s.row('I-1').has_role, 1)
+})
+
+test('a webhook with a bad signature changes nothing', async () => {
+  const s = setup()
+  s.add('I-1', 'ACTIVE', recent())
+  s.state.signature = 'FAILURE'
+  assert.equal((await s.hook('BILLING.SUBSCRIPTION.ACTIVATED', { id: 'I-1' })).status, 400)
+  assert.equal(s.row('I-1'), undefined)
+  assert.deepEqual(s.state.discord, [])
+})
+
+test('the signature is checked against the raw body and this environment webhook', async () => {
+  const s = setup()
+  const body = '{"event_type":"X",  "resource":{"note":"\\u00e9 $& spaced"}}'
+  await s.call('POST', '/api/paypal/webhook', { origin: null, body, headers: SIGNED })
+  assert.ok(s.state.verifyBody.includes(`"webhook_event":${body}`))
+  assert.equal(JSON.parse(s.state.verifyBody).webhook_id, 'WH')
+  assert.equal(JSON.parse(s.state.verifyBody).transmission_id, 't1')
+})
+
+test('a repeated activation webhook welcomes once, and a refund removes the role', async () => {
+  const s = setup()
+  s.add('I-1', 'ACTIVE', recent())
+  await s.hook('BILLING.SUBSCRIPTION.ACTIVATED', { id: 'I-1' })
+  await s.hook('PAYMENT.SALE.COMPLETED', { id: 'SALE1', billing_agreement_id: 'I-1' })
+  assert.equal(s.welcomes(), 1)
+  assert.equal((await s.hook('PAYMENT.SALE.REFUNDED', { id: 'R1', sale_id: 'SALE1' })).status, 200)
+  assert.equal(s.row('I-1').has_role, 0)
+  assert.ok(s.row('I-1').revoked_at)
+})
+
+test('a webhook for something else is accepted and ignored; a PayPal outage asks for a retry', async () => {
+  const s = setup()
+  assert.equal((await s.hook('PAYMENT.SALE.COMPLETED', { id: 'SALE9' })).status, 200)
+  s.state.broken = 'I-1'
+  assert.equal((await s.hook('BILLING.SUBSCRIPTION.ACTIVATED', { id: 'I-1' })).status, 502)
+})
+
+test('a refund or reversal that names the sale in another way still removes the role', async () => {
+  for (const [type, resource] of [
+    ['PAYMENT.SALE.REVERSED', { id: 'SALE1' }],
+    ['PAYMENT.SALE.REVERSED', { id: 'X', sale_id: 'SALE1' }],
+    ['PAYMENT.SALE.REFUNDED', { id: 'R1' }],
+  ] as const) {
+    const s = setup()
+    s.state.refund = { sale_id: 'SALE1' }
+    s.add('I-1', 'ACTIVE', recent())
+    await s.hook('BILLING.SUBSCRIPTION.ACTIVATED', { id: 'I-1' })
+    await s.hook(type, resource)
+    assert.equal(s.row('I-1').has_role, 0, type)
+  }
+})
+
+test('a refund that cannot be matched alerts the owner', async () => {
+  const s = setup()
+  assert.equal((await s.hook('PAYMENT.SALE.REFUNDED', { id: 'R1', sale_id: 'UNKNOWN' })).status, 200)
+  assert.equal((await s.hook('PAYMENT.SALE.REVERSED', { id: 'UNKNOWN' })).status, 200)
+  assert.equal(s.state.mails.length, 2)
+})
+
+test('the refund removes the role and tells the owner even if PayPal cannot cancel', async () => {
+  const s = setup()
+  s.add('I-1')
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  s.state.cancelDown = true
+  await assert.rejects(revoke(s.env, s.fetcher, 'I-1', NOW))
+  assert.equal(s.row('I-1').has_role, 0)
+  assert.equal(s.state.mails.length, 1)
+})
+
+test('active with no payment yet gives nothing', async () => {
+  const s = setup()
+  s.add('I-1')
+  delete s.state.subs.get('I-1')!.billing_info
+  await sync(s.env, s.fetcher, 'I-1')
+  assert.deepEqual(s.state.discord, [])
+  const me = await s.call('GET', '/api/supporter', { who: FRAN })
+  assert.equal(me.data.status, 'pending')
+  assert.equal((await s.call('POST', '/api/supporter/subscribe', { who: FRAN })).status, 409)
+})
+
+test('a suspended subscription is reported as such', async () => {
+  const s = setup()
+  s.add('I-1', 'SUSPENDED', '2026-01-01T00:00:00Z')
+  await sync(s.env, s.fetcher, 'I-1')
+  const me = await s.call('GET', '/api/supporter', { who: FRAN })
+  assert.equal(me.data.status, 'suspended')
+})
+
+test('a plan change keeps managing existing subscribers, and price overrides are never accepted', async () => {
+  const s = setup()
+  s.add('I-1')
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  s.env.PAYPAL_PLAN_ID = 'P-NEW'
+  await revoke(s.env, s.fetcher, 'I-1', NOW)
+  assert.equal(s.row('I-1').has_role, 0)
+
+  s.add('I-2')
+  s.state.subs.get('I-2')!.plan_id = 'P-NEW'
+  Object.assign(s.state.subs.get('I-2')!, { plan_overridden: true })
+  assert.equal(await sync(s.env, s.fetcher, 'I-2', NOW), null)
+})
+
+test('members who left neither email the owner nor jump the queue', async () => {
+  const s = setup()
+  s.state.memberGone = true
+  s.add('I-1')
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  assert.equal(s.state.mails.length, 0)
+  assert.equal(s.row('I-1').checked_at, NOW.toISOString())
+
+  s.state.memberGone = false
+  s.state.roleDown = true
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  assert.equal(s.row('I-1').checked_at, new Date(NOW.getTime() - 23 * 60 * 60 * 1000).toISOString())
+})
+
+test('old attempts are not re-read on each visit, one broken row does not break the page, and attempts are limited', async () => {
+  const s = setup()
+  const old = new Date(Date.now() - 10 * DAY).toISOString()
+  const insert = s.sqlite.prepare('INSERT INTO subscriptions (id, discord_id, status, checked_at, created_at) VALUES (?, ?, ?, ?, ?)')
+  insert.run('I-OLD', FRAN, 'APPROVAL_PENDING', old, old)
+  s.state.broken = 'I-OLD'
+  assert.equal((await s.call('GET', '/api/supporter', { who: FRAN })).status, 200)
+
+  s.state.broken = 'I-BAD'
+  insert.run('I-BAD', FRAN, 'APPROVAL_PENDING', old, new Date().toISOString())
+  assert.equal((await s.call('GET', '/api/supporter', { who: FRAN })).status, 200)
+
+  s.state.broken = ''
+  for (let i = 0; i < 5; i++) insert.run(`I-P${i}`, FRAN, 'APPROVAL_PENDING', new Date().toISOString(), new Date().toISOString())
+  assert.equal((await s.call('POST', '/api/supporter/subscribe', { who: FRAN })).status, 429)
+})
+
+test('one duplicate payment sends one email', async () => {
+  const s = setup()
+  s.add('I-1')
+  s.add('I-2')
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  await Promise.all([1, 2, 3].map(() => sync(s.env, s.fetcher, 'I-2', at('2027-01-10T00:01:00Z'))))
+  assert.equal(s.state.mails.length, 1)
+})
+
+test('a webhook without the signature headers costs no PayPal call', async () => {
+  const s = setup()
+  assert.equal((await s.call('POST', '/api/paypal/webhook', { origin: null, body: '{}' })).status, 400)
+  assert.equal(s.state.verifyBody, '')
+})
