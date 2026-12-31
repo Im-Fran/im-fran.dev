@@ -109,17 +109,24 @@ async function capture(request: Request, env: Env, fetcher: typeof fetch) {
   return reply(await fulfill(env, fetcher, donation))
 }
 
-async function wall(env: Env) {
+const PAGE_SIZE = 10
+
+async function wall(request: Request, env: Env) {
   const visible = 'FROM donations WHERE status = ? AND hidden = 0'
-  const [{ results }, totals] = await Promise.all([
-    env.DB.prepare(`SELECT name, message, amount_cents AS cents, created_at AS createdAt ${visible} ORDER BY created_at DESC LIMIT 50`)
-      .bind('paid')
-      .all<{ name: string; message: string; cents: number; createdAt: string }>(),
-    env.DB.prepare(`SELECT COUNT(*) AS count, COALESCE(SUM(amount_cents), 0) AS totalCents ${visible}`)
-      .bind('paid')
-      .first<{ count: number; totalCents: number }>(),
-  ])
-  return reply({ ...totals, entries: results.map((r) => ({ ...r, name: r.name || 'Anonymous' })) })
+  const totals = (await env.DB.prepare(`SELECT COUNT(*) AS count, COALESCE(SUM(amount_cents), 0) AS totalCents ${visible}`)
+    .bind('paid')
+    .first<{ count: number; totalCents: number }>())!
+
+  const pages = Math.max(1, Math.ceil(totals.count / PAGE_SIZE))
+  const asked = Number(new URL(request.url).searchParams.get('page'))
+  const page = Number.isInteger(asked) && asked > 0 ? Math.min(asked, pages) : 1
+  const { results } = await env.DB.prepare(
+    `SELECT name, message, amount_cents AS cents, created_at AS createdAt ${visible}
+     ORDER BY created_at DESC, order_id LIMIT ? OFFSET ?`,
+  )
+    .bind('paid', PAGE_SIZE, (page - 1) * PAGE_SIZE)
+    .all<{ name: string; message: string; cents: number; createdAt: string }>()
+  return reply({ ...totals, page, pages, entries: results.map((r) => ({ ...r, name: r.name || 'Anonymous' })) })
 }
 
 export async function handle(request: Request, env: Env, fetcher: typeof fetch = fetch): Promise<Response> {
@@ -127,7 +134,7 @@ export async function handle(request: Request, env: Env, fetcher: typeof fetch =
   try {
     if (route === 'POST /api/coffee') return await start(request, env, fetcher)
     if (route === 'POST /api/coffee/capture') return await capture(request, env, fetcher)
-    if (route === 'GET /api/wall') return await wall(env)
+    if (route === 'GET /api/wall') return await wall(request, env)
     if (route === 'GET /api/version') return reply({ version: env.VERSION ?? 'local', environment: env.ENVIRONMENT ?? 'local' })
     return reply({ error: 'Not found.' }, 404)
   } catch (error) {
