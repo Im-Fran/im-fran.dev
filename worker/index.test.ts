@@ -289,3 +289,15 @@ test('reports the deployed version and environment', async () => {
   Object.assign(env, { VERSION: '1.2.3', ENVIRONMENT: 'production' })
   assert.deepEqual((await call('GET', '/api/version')).data, { version: '1.2.3', environment: 'production' })
 })
+
+test('a rejected order logs why PayPal refused it', async (t) => {
+  const { env } = setup()
+  const logged = t.mock.method(console, 'error', () => {})
+  const fetcher = (async (input: string | URL | Request) =>
+    String(input).endsWith('/v1/oauth2/token')
+      ? json({ access_token: 't' })
+      : json({ name: 'UNPROCESSABLE_ENTITY', debug_id: 'abc123', details: [{ issue: 'PAYEE_ACCOUNT_RESTRICTED' }] }, 422)) as typeof fetch
+  const res = await handle(new Request('https://site.test/api/coffee', { method: 'POST', body: '{"amount":"3"}' }), env, fetcher)
+  assert.equal(res.status, 502)
+  assert.match(String(logged.mock.calls[0].arguments[1]), /422 PAYEE_ACCOUNT_RESTRICTED \(debug_id abc123\)/)
+})
