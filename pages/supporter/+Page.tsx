@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button, Dialog, DialogTrigger, Heading, Modal, ModalOverlay } from 'react-aria-components'
+import avatar from '../../assets/images/avatar.png'
 import { DevBadge } from '../../components/DevBadge'
 import { Hash, Hexagon, Lock } from '../../components/icons'
 import { PRICE_LABEL } from '../../shared/supporter'
@@ -153,7 +154,7 @@ export default function Page() {
           <div className="srv">
             <div className="hw">
               <Hexagon fill="#0f232d" stroke="#35d0ba" width={22} />
-              <img className="av" src="/avatar.png" width={614} height={640} alt="" />
+              <img className="av" src={avatar} width={614} height={640} alt="" />
             </div>
             <b>Im-Fran’s server</b>
           </div>
@@ -252,7 +253,7 @@ export default function Page() {
           <div className="msg">
             <div className="hw">
               <Hexagon fill="#0f232d" stroke="#35d0ba" width={22} />
-              <img className="av" src="/avatar.png" width={614} height={640} alt="" />
+              <img className="av" src={avatar} width={614} height={640} alt="" />
             </div>
             <p>
               <b>LittleFran</b>’s welcome in #supporters-lounge

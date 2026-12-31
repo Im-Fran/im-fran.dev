@@ -1,3 +1,4 @@
+import avatar from '../../assets/images/avatar.png'
 import { Coffee, GitHub, Heart, Hexagon, SimpleCoreAPI, SpigotMC, Voxel } from '../../components/icons'
 import { CoffeeDialog } from '../../components/CoffeeDialog'
 import { DevBadge } from '../../components/DevBadge'
@@ -15,7 +16,7 @@ export default function Page() {
           <Hexagon className="w w2" stroke="#f2a93b" width={30} />
           <div className="hw">
             <Hexagon fill="#0f232d" stroke="#35d0ba" width={22} />
-            <img className="av" src="/avatar.png" width={614} height={640} alt="Avatar of Im-Fran" />
+            <img className="av" src={avatar} width={614} height={640} alt="Avatar of Im-Fran" />
           </div>
           <div>
             <h1>

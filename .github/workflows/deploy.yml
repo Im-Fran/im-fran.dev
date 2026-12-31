@@ -53,7 +53,7 @@ jobs:
     steps:
       - name: Check credentials
         run: |
-          [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "::error::Missing CLOUDFLARE_API_TOKEN in the $TARGET environment (Workers Scripts: Edit, D1: Edit)"; exit 1; }
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "::error::Missing CLOUDFLARE_API_TOKEN in the $TARGET environment (Workers Scripts: Edit, D1: Edit, Workers R2 Storage: Edit)"; exit 1; }
           [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo "::error::Missing CLOUDFLARE_ACCOUNT_ID in the $TARGET environment"; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -78,6 +78,14 @@ jobs:
             grep -qx "$name" <<<"$have" || { echo "::error::Missing Worker secret $name (pnpm wrangler secret put $name --env $TARGET)"; exit 1; }
           done
       - run: pnpm build
+        env:
+          CDN_URL: ${{ needs.resolve.outputs.target == 'production' && 'https://cdn.im-fran.dev' || 'https://cdn-dev.im-fran.dev' }}
+      # Before the Worker: the pages it serves must never point at a file that is not there yet.
+      - name: Upload images and fonts to the CDN
+        run: |
+          bucket=im-fran-cdn
+          [ "$TARGET" = production ] || bucket=im-fran-cdn-dev
+          node scripts/cdn-upload.mjs "$bucket"
       - name: Migrate the database
         run: pnpm wrangler d1 migrations apply DB --env "$TARGET" --remote
       - name: Deploy
