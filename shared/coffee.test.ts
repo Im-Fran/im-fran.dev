@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { couponPercent, parseCents, parseOrder } from './coffee.ts'
+import { couponPercent, formatUsd, parseCents, parseOrder } from './coffee.ts'
 
 const plugins = [{ resourceId: 7, name: 'Demo' }]
 
@@ -34,4 +34,8 @@ test('parseOrder rejects bad input', () => {
   ]) {
     assert.ok('error' in parseOrder(body, plugins), JSON.stringify(body))
   }
+})
+
+test('formatUsd keeps two decimals only when there are cents', () => {
+  assert.deepEqual([500, 750, 799, 50000].map(formatUsd), ['US$5', 'US$7.50', 'US$7.99', 'US$500'])
 })

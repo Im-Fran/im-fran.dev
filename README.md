@@ -101,7 +101,7 @@ coupon or a thank-you could not be delivered; reloading `/thanks?token=ORDER_ID`
 ## 🗂 Project layout
 
 ```
-pages/                 landing page, /thanks, styles
+pages/                 landing page, /thanks, /terms, /privacy, styles
 components/            coffee dialog, wall, SVG icons
 shared/                amount rules and plugin list, used by page and Worker
 worker/                API: PayPal, voxel.shop, email, D1
