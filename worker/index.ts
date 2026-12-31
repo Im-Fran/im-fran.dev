@@ -110,13 +110,16 @@ async function capture(request: Request, env: Env, fetcher: typeof fetch) {
 }
 
 async function wall(env: Env) {
-  const { results } = await env.DB.prepare(
-    `SELECT name, message, created_at AS createdAt FROM donations
-     WHERE status = ? AND hidden = 0 ORDER BY created_at DESC LIMIT 50`,
-  )
-    .bind('paid')
-    .all<{ name: string; message: string; createdAt: string }>()
-  return reply(results.map((r) => ({ ...r, name: r.name || 'Anonymous' })))
+  const visible = 'FROM donations WHERE status = ? AND hidden = 0'
+  const [{ results }, totals] = await Promise.all([
+    env.DB.prepare(`SELECT name, message, amount_cents AS cents, created_at AS createdAt ${visible} ORDER BY created_at DESC LIMIT 50`)
+      .bind('paid')
+      .all<{ name: string; message: string; cents: number; createdAt: string }>(),
+    env.DB.prepare(`SELECT COUNT(*) AS count, COALESCE(SUM(amount_cents), 0) AS totalCents ${visible}`)
+      .bind('paid')
+      .first<{ count: number; totalCents: number }>(),
+  ])
+  return reply({ ...totals, entries: results.map((r) => ({ ...r, name: r.name || 'Anonymous' })) })
 }
 
 export async function handle(request: Request, env: Env, fetcher: typeof fetch = fetch): Promise<Response> {

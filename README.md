@@ -18,7 +18,7 @@ Minecraft plugin.
 ## ✨ Features
 
 - **Coffee with PayPal:** US$3 to US$500, confirmed on the server before anything is rewarded.
-- **Coffee wall:** public name and message; emails and amounts are never shown.
+- **Coffee wall:** public name, message and amount, with a running total; emails are never shown.
 - **Automatic rewards:** thank-you email and single-use voxel.shop coupons.
 - **Pre-rendered pages** served by one Cloudflare Worker.
 

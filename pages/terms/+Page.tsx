@@ -81,7 +81,7 @@ export default function Page() {
           lower a price below US$0.75.
         </li>
         <li>
-          Names and messages on the coffee wall are public. Do not post anything unlawful, abusive or that
+          Names, messages and amounts on the coffee wall are public. Do not post anything unlawful, abusive or that
           belongs to someone else. Messages may be hidden at any time.
         </li>
       </ul>

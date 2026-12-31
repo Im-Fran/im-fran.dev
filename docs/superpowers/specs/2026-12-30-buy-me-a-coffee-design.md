@@ -85,7 +85,7 @@ pago, reembolsos automáticos y cupones de SpigotMC.
 
 - El muro publica al instante, sin aprobación previa. Para ocultar un mensaje:
   `wrangler d1 execute` con `hidden = 1`.
-- El muro no muestra los montos. Sin nombre aparece «Anonymous».
+- El muro muestra el monto de cada café y el total (cambio pedido el 2026-12-31). Sin nombre aparece «Anonymous».
 - Textos de la web y del correo en inglés, como el sitio.
 - Un reembolso se gestiona a mano: ocultar el mensaje y borrar el cupón.
 - Bajo el formulario se avisa que el nombre y el mensaje serán públicos y el correo no.

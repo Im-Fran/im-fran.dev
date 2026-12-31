@@ -161,7 +161,7 @@ test('pending payment gets nothing until PayPal completes it', async () => {
   await order()
   state.captureStatus = 'PENDING'
   assert.deepEqual([(await capture()).data.status, state.coupons.length, state.mails.length], ['pending', 0, 0])
-  assert.deepEqual((await call('GET', '/api/wall')).data, [])
+  assert.equal((await call('GET', '/api/wall')).data.count, 0)
   state.captureStatus = 'COMPLETED'
   assert.equal((await capture()).data.status, 'paid')
 })
@@ -175,7 +175,7 @@ for (const [label, patch] of [['amount', { value: '1.00' }], ['currency', { curr
     assert.equal(state.coupons.length, 0)
     assert.equal(donorMails(state).length, 0)
     assert.equal(state.mails[0].to, 'owner@example.com')
-    assert.deepEqual((await call('GET', '/api/wall')).data, [])
+    assert.equal((await call('GET', '/api/wall')).data.count, 0)
   })
 }
 
@@ -211,18 +211,28 @@ test('email down: coupon still shown, reload resends once', async () => {
   assert.equal(donorMails(state).length, 1)
 })
 
-test('wall lists only visible paid donations, without email or amount', async () => {
+test('wall shows visible paid donations with amounts and totals, never emails', async () => {
   const { state, order, capture, call, sqlite } = setup()
   await order('5', { message: 'hello' })
   await capture()
   state.captured = false
   await order('3', { name: 'Unpaid' })
   const { data } = await call('GET', '/api/wall')
-  assert.equal(data.length, 1)
-  assert.deepEqual(Object.keys(data[0]).sort(), ['createdAt', 'message', 'name'])
-  assert.deepEqual([data[0].name, data[0].message], ['Anonymous', 'hello'])
+  assert.deepEqual([data.count, data.totalCents, data.entries.length], [1, 500, 1])
+  assert.deepEqual(Object.keys(data.entries[0]).sort(), ['cents', 'createdAt', 'message', 'name'])
+  assert.deepEqual([data.entries[0].name, data.entries[0].message, data.entries[0].cents], ['Anonymous', 'hello', 500])
   sqlite.exec('UPDATE donations SET hidden = 1')
-  assert.deepEqual((await call('GET', '/api/wall')).data, [])
+  assert.deepEqual((await call('GET', '/api/wall')).data, { count: 0, totalCents: 0, entries: [] })
+})
+
+test('totals count every coffee, not only the 50 listed', async () => {
+  const { call, sqlite } = setup()
+  const insert = sqlite.prepare(
+    "INSERT INTO donations (order_id, status, amount_cents, name, message, created_at) VALUES (?, 'paid', 300, '', '', ?)",
+  )
+  for (let i = 0; i < 51; i++) insert.run(`O${i}`, `2026-01-01T00:00:${String(i).padStart(2, '0')}Z`)
+  const { data } = await call('GET', '/api/wall')
+  assert.deepEqual([data.count, data.totalCents, data.entries.length], [51, 15300, 50])
 })
 
 test('PayPal writes are idempotent and ask for the full representation', async () => {
