@@ -222,17 +222,30 @@ test('wall shows visible paid donations with amounts and totals, never emails', 
   assert.deepEqual(Object.keys(data.entries[0]).sort(), ['cents', 'createdAt', 'message', 'name'])
   assert.deepEqual([data.entries[0].name, data.entries[0].message, data.entries[0].cents], ['Anonymous', 'hello', 500])
   sqlite.exec('UPDATE donations SET hidden = 1')
-  assert.deepEqual((await call('GET', '/api/wall')).data, { count: 0, totalCents: 0, entries: [] })
+  assert.deepEqual((await call('GET', '/api/wall')).data, { count: 0, totalCents: 0, page: 1, pages: 1, entries: [] })
 })
 
-test('totals count every coffee, not only the 50 listed', async () => {
+test('the wall is paginated ten by ten, newest first, with totals for every coffee', async () => {
   const { call, sqlite } = setup()
   const insert = sqlite.prepare(
-    "INSERT INTO donations (order_id, status, amount_cents, name, message, created_at) VALUES (?, 'paid', 300, '', '', ?)",
+    "INSERT INTO donations (order_id, status, amount_cents, name, message, created_at) VALUES (?, 'paid', 300, ?, '', ?)",
   )
-  for (let i = 0; i < 51; i++) insert.run(`O${i}`, `2026-01-01T00:00:${String(i).padStart(2, '0')}Z`)
-  const { data } = await call('GET', '/api/wall')
-  assert.deepEqual([data.count, data.totalCents, data.entries.length], [51, 15300, 50])
+  for (let i = 0; i < 23; i++) insert.run(`O${i}`, `donor ${i}`, `2026-01-01T00:00:${String(i).padStart(2, '0')}Z`)
+
+  const first = (await call('GET', '/api/wall')).data
+  assert.deepEqual([first.count, first.totalCents, first.page, first.pages, first.entries.length], [23, 6900, 1, 3, 10])
+  assert.equal(first.entries[0].name, 'donor 22')
+
+  const last = (await call('GET', '/api/wall?page=3')).data
+  assert.deepEqual([last.page, last.entries.length, last.entries.at(-1).name], [3, 3, 'donor 0'])
+})
+
+test('a bad page number falls back to a real page', async () => {
+  const { call } = setup()
+  for (const page of ['0', '-1', 'abc', '1.5', '999', '']) {
+    const { status, data } = await call('GET', `/api/wall?page=${page}`)
+    assert.deepEqual([status, data.page, data.pages], [200, 1, 1], page)
+  }
 })
 
 test('PayPal writes are idempotent and ask for the full representation', async () => {
