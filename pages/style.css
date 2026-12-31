@@ -87,9 +87,9 @@ main{max-width:860px;margin:auto;padding:24px 16px}
 @media (forced-colors:active){.chip[data-selected],.option[data-selected]{outline:3px solid Highlight}}
 .wall{margin-top:32px}.wall h2{margin:0 0 14px;font-size:24px}
 .total{margin-bottom:6px;font-size:15px}.total b{color:var(--yel);font-size:20px}
-.wall ul{list-style:none;margin:0;padding:0;display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr))}
-.wall li{display:flex;align-items:flex-start;gap:14px;padding:16px}
-.cup{flex:none}.who{flex:1;min-width:0}
+.wall ul{list-style:none;margin:0;padding:0;display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(240px,calc(50% - 7px)),1fr))}
+.wall li{display:flex;flex-wrap:wrap;align-content:flex-start;justify-content:space-between;align-items:center;gap:10px;padding:16px}
+.cup{flex:none}.who{order:1;width:100%;min-width:0}
 .wall li p{margin:6px 0;overflow-wrap:anywhere;white-space:pre-line}.wall li b{overflow-wrap:anywhere}.wall time{display:block;color:var(--mut);font-size:13px}
 .amount{flex:none;padding:4px 10px;border:2px solid var(--yel);border-radius:999px;color:var(--yel);font:700 14px 'JetBrains Mono',monospace;white-space:nowrap}
 .thanks{max-width:480px}.thanks .b{display:grid;gap:14px;text-align:center}.thanks h1{font-size:40px}
