@@ -63,6 +63,7 @@ export default function Page() {
           <a href="https://github.com/Im-Fran/SimpleCoreAPI/issues">SimpleCoreAPI issues</a>
         </li>
       </ul>
+      <p>If a plugin has no public repository, you can contact me on Discord (coming soon).</p>
       <p>
         Include the plugin version, server software and Minecraft version, the steps to reproduce the problem and
         the relevant logs. Issues are public: remove passwords, keys, IP addresses and personal data first. Do not
