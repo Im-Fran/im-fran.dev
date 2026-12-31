@@ -47,6 +47,8 @@ export default function Page() {
   const [asking, setAsking] = useState(false)
   const [rechecks, setRechecks] = useState(0)
   const heading = useRef<HTMLHeadingElement>(null)
+  // Only the latest answer counts: a background check must not undo what was pressed while it was on its way.
+  const latest = useRef(0)
 
   const fail = useCallback((e: unknown) => {
     // A request that never got a JSON answer throws TypeError or SyntaxError.
@@ -66,21 +68,25 @@ export default function Page() {
   }, [])
 
   const load = useCallback(
-    async (pressed?: 'retry' | 'check') => {
+    async (pressed?: 'retry' | 'check', quiet = false) => {
+      const mine = ++latest.current
       setNotice('')
-      setBusy('load')
+      // A background check leaves the buttons alone.
+      if (!quiet) setBusy('load')
       try {
         // PayPal comes back with ?subscription_id=, which the server checks against the session.
         const data: State = await request(`/api/supporter${location.search}`)
+        if (mine !== latest.current) return
         setState(data)
         setError('') // only now, so "Try again" stays in place while it retries
         // "Check again" stays only while still waiting; otherwise the pressed button is gone.
         const stays = pressed === 'check' && data.user && (data.status === 'pending' || (data.status === 'none' && location.search.includes('subscription_id')))
         if (pressed && !stays) heading.current?.focus()
       } catch (e) {
+        if (mine !== latest.current) return
         fail(e)
       }
-      setBusy('')
+      if (!quiet) setBusy('')
     },
     [request, fail],
   )
@@ -99,6 +105,7 @@ export default function Page() {
 
   async function act(name: 'subscribe' | 'cancel' | 'logout') {
     if (busy) return
+    latest.current++
     setBusy(name)
     setError('')
     setNotice('')
@@ -126,10 +133,8 @@ export default function Page() {
 
   useEffect(() => {
     if (!processing || !state || busy) return
-    const timer = setTimeout(() => {
-      setRechecks((n) => n + 1)
-      void load()
-    }, 3000)
+    // Counted once the answer is in, so "Processing…" lasts through the last one.
+    const timer = setTimeout(() => void load(undefined, true).then(() => setRechecks((n) => n + 1)), 3000)
     return () => clearTimeout(timer)
   }, [processing, state, busy, rechecks, load])
 
@@ -211,7 +216,14 @@ export default function Page() {
                   state && !state.user && later('After step 1')
                 )}
                 {waiting && !processing && (
-                  <Button className="go" isPending={busy === 'load'} onPress={() => void load('check')}>
+                  <Button
+                    className="go"
+                    isPending={busy === 'load'}
+                    onPress={() => {
+                      setRechecks(RECHECKS) // asked by hand, so the button stays
+                      void load('check')
+                    }}
+                  >
                     {busy === 'load' ? 'Checking…' : 'Check again'}
                   </Button>
                 )}
@@ -243,7 +255,7 @@ export default function Page() {
               <img className="av" src="/avatar.png" width={614} height={640} alt="" />
             </div>
             <p>
-              <b>LittleFran</b> in #supporters-lounge
+              <b>LittleFran</b>’s welcome in #supporters-lounge
               <br />
               Welcome <span className="at">@{user?.user.name ?? 'you'}</span>, our newest Supporter! ☕
             </p>
