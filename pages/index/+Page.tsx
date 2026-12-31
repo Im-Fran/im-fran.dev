@@ -1,7 +1,8 @@
-import { Coffee, GitHub, Hexagon, SimpleCoreAPI, SpigotMC, Voxel } from '../../components/icons'
+import { Coffee, GitHub, Heart, Hexagon, SimpleCoreAPI, SpigotMC, Voxel } from '../../components/icons'
 import { CoffeeDialog } from '../../components/CoffeeDialog'
 import { DevBadge } from '../../components/DevBadge'
 import { Wall } from '../../components/Wall'
+import { PRICE_LABEL } from '../../shared/supporter'
 import '../style.css'
 
 export default function Page() {
@@ -62,6 +63,14 @@ export default function Page() {
         </a>
 
         <CoffeeDialog />
+
+        <a className="b api" href="/supporter">
+          <Heart />
+          <span>
+            <b>Become a Supporter</b>
+            <small>Discord role and private channels, {PRICE_LABEL}</small>
+          </span>
+        </a>
       </div>
       <Wall />
       <footer className="foot">

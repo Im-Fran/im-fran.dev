@@ -6,7 +6,7 @@ export default function Page() {
     <LegalPage title="Terms of Service">
       <p>
         These terms cover the Minecraft plugins published by Im-Fran and this website. By buying, downloading or
-        using a plugin, or by buying a coffee here, you accept them. If you do not agree, do not use them.
+        using a plugin, or by buying a coffee or a subscription here, you accept them. If you do not agree, do not use them.
       </p>
 
       <h2>1. Plugins and where they are sold</h2>
@@ -86,13 +86,30 @@ export default function Page() {
         </li>
       </ul>
 
-      <h2>9. Changes and your legal rights</h2>
+      <h2>9. Supporter subscription</h2>
+      <ul>
+        <li>
+          US$8.99 per month, paid through PayPal. It renews automatically every month until you cancel.
+        </li>
+        <li>
+          It gives your Discord account the Supporter role and its private channels on my Discord server. What those
+          channels hold may change, and Discord’s own terms also apply.
+        </li>
+        <li>
+          Cancel at any time on the <a href="/supporter">Supporter page</a> or in PayPal. You keep the role until the
+          end of the period already paid.
+        </li>
+        <li>Payments are not refunded, except where the law requires it. A refund or chargeback removes the role.</li>
+        <li>The role can be removed, and the subscription cancelled, for breaking the server’s rules.</li>
+      </ul>
+
+      <h2>10. Changes and your legal rights</h2>
       <p>
         These terms may change; the date above shows the latest version, which applies from then on. Nothing here
         limits rights that consumer protection or other laws do not allow to be limited.
       </p>
 
-      <h2>10. Contact</h2>
+      <h2>11. Contact</h2>
       <p>
         For questions about these terms, <a href={CONTACT}>contact me on voxel.shop</a>.
       </p>

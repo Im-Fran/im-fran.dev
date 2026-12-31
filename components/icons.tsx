@@ -61,3 +61,11 @@ export function PayPal() {
     </svg>
   )
 }
+
+export function Heart() {
+  return (
+    <svg className="heart" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 20s-8-4.700-8-10.500A4.500 4.500 0 0 1 12 7a4.500 4.500 0 0 1 8 2.500C20 15.300 12 20 12 20z" />
+    </svg>
+  )
+}
