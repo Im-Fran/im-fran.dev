@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button, Dialog, DialogTrigger, Heading, Modal, ModalOverlay } from 'react-aria-components'
 import { DevBadge } from '../../components/DevBadge'
+import { Hash, Hexagon, Lock } from '../../components/icons'
 import { PRICE_LABEL } from '../../shared/supporter'
 import '../style.css'
 
@@ -11,6 +12,26 @@ type State =
 const UNREACHABLE = 'We could not reach the server. Please try again.'
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { dateStyle: 'long' })
+
+function Step({ n, title, text, done, current, children }: { n: number; title: string; text: string; done: boolean; current: boolean; children: ReactNode }) {
+  return (
+    <li className={current ? 'step now' : done ? 'step done' : 'step'} aria-current={current ? 'step' : undefined}>
+      <span className="num" aria-hidden="true">
+        {n}
+      </span>
+      <h2>{title}</h2>
+      <p>{text}</p>
+      {children}
+    </li>
+  )
+}
+
+const later = (text: string) => (
+  <span className="later">
+    <Lock />
+    {text}
+  </span>
+)
 
 export default function Page() {
   const [state, setState] = useState<State | null>(null)
@@ -40,7 +61,7 @@ export default function Page() {
   }, [])
 
   const load = useCallback(
-    async (pressed = false) => {
+    async (pressed?: 'retry' | 'check') => {
       setNotice('')
       setBusy('load')
       try {
@@ -49,7 +70,7 @@ export default function Page() {
         setState(data)
         setError('') // only now, so "Try again" stays in place while it retries
         // "Check again" stays only while still waiting; otherwise the pressed button is gone.
-        const stays = data.user && (data.status === 'pending' || (data.status === 'none' && location.search.includes('subscription_id')))
+        const stays = pressed === 'check' && data.user && (data.status === 'pending' || (data.status === 'none' && location.search.includes('subscription_id')))
         if (pressed && !stays) heading.current?.focus()
       } catch (e) {
         fail(e)
@@ -95,96 +116,153 @@ export default function Page() {
   const waiting = user?.status === 'pending' || (user?.status === 'none' && returned)
   const offer = (user?.status === 'none' && !returned) || user?.status === 'suspended'
 
-  return (
-    <main className="thanks">
-      <DevBadge />
-      <section className="b">
-        <h1 ref={heading} tabIndex={-1}>
-          {supporter ? 'You are a Supporter' : 'Become a Supporter'}
-        </h1>
-        <p>{PRICE_LABEL} gets you the Supporter role and its private channels on my Discord server.</p>
+  // The channels only open once the role is really on the account.
+  const open = supporter && Boolean(user?.roleOk)
+  const channel = open ? <Hash /> : <Lock />
 
-        <div className="status" aria-live="polite">
-          {!state && !error && <p>Loading…</p>}
-          {user && <p>Signed in as {user.user.name}.</p>}
-          {user?.status === 'active' && user.until && <p>Renews on {day(user.until)}.</p>}
-          {user?.status === 'cancelled' && user.until && <p>Cancelled. You keep access until {day(user.until)}.</p>}
-          {user && !user.roleOk && <p>Your role is delayed. It is retried automatically; signing out and in again also adds you back to my server.</p>}
-          {user?.status === 'suspended' && <p>Your last payment failed, so the role was removed. Subscribe again to get it back.</p>}
-          {waiting && <p>{busy === 'load' ? 'Confirming your subscription…' : 'No payment confirmation from PayPal yet.'}</p>}
-          {busy === 'cancel' && <p>Cancelling your subscription…</p>}
-          {notice && <p>{notice}</p>}
-          {error && <p className="err">{error}</p>}
+  return (
+    <main className="sup">
+      <DevBadge />
+      <a className="back" href="/">
+        Back to home
+      </a>
+      <div className="server">
+        <div className="rail">
+          <div className="srv">
+            <div className="hw">
+              <Hexagon fill="#0f232d" stroke="#35d0ba" width={22} />
+              <img className="av" src="/avatar.png" width={614} height={640} alt="" />
+            </div>
+            <b>Im-Fran’s server</b>
+          </div>
+          <p id="channels">Supporters only</p>
+          <ul aria-labelledby="channels">
+            {['supporters-lounge', 'private channels'].map((name) => (
+              <li key={name}>
+                {channel}
+                <span>{name}</span>
+                <span className="sr">{open ? ' (open to you)' : ' (locked)'}</span>
+              </li>
+            ))}
+          </ul>
         </div>
 
-        {!state && !unavailable && error && (
-          <Button className="go" isPending={busy === 'load'} onPress={() => void load(true)}>
-            Try again
-          </Button>
-        )}
-        {state && !state.user && (
-          <>
-            <a className="go" href="/api/auth/discord">
-              Sign in with Discord
-            </a>
-            <p className="note">
-              Signing in also adds you to my Discord server. See the <a href="/privacy">Privacy Policy</a>.
-            </p>
-          </>
-        )}
-        {waiting && (
-          <Button className="go" isPending={busy === 'load'} onPress={() => void load(true)}>
-            {busy === 'load' ? 'Checking…' : 'Check again'}
-          </Button>
-        )}
-        {offer && (
-          <>
-            <Button className="go" isPending={busy === 'subscribe'} onPress={() => void act('subscribe')}>
-              {busy === 'subscribe' ? 'Opening PayPal…' : `Subscribe · ${PRICE_LABEL}`}
+        <section className="stage">
+          <h1 ref={heading} tabIndex={-1}>
+            {supporter ? 'You are a Supporter' : 'Unlock these channels'}
+          </h1>
+          <p>{PRICE_LABEL} gets you the Supporter role and its private channels on my Discord server.</p>
+
+          <div className="status" aria-live="polite">
+            {!state && !error && <p>Loading…</p>}
+            {user?.status === 'active' && user.until && <p>Renews on {day(user.until)}.</p>}
+            {user?.status === 'cancelled' && user.until && <p>Cancelled. You keep access until {day(user.until)}.</p>}
+            {user && !user.roleOk && <p>Your role is delayed. It is retried automatically; signing out and in again also adds you back to my server.</p>}
+            {user?.status === 'suspended' && <p>Your last payment failed, so the role was removed. Subscribe again to get it back.</p>}
+            {waiting && <p>{busy === 'load' ? 'Confirming your subscription…' : 'No payment confirmation from PayPal yet.'}</p>}
+            {busy === 'cancel' && <p>Cancelling your subscription…</p>}
+            {notice && <p>{notice}</p>}
+            {error && <p className="err">{error}</p>}
+          </div>
+
+          {!state && !unavailable && error && (
+            <Button className="go" isPending={busy === 'load'} onPress={() => void load('retry')}>
+              Try again
             </Button>
-            <p className="note">
-              Renews every month until you cancel. See the <a href="/terms">Terms</a> and the <a href="/privacy">Privacy Policy</a>.
+          )}
+
+          {state && (
+            <ol className="steps">
+              <Step n={1} title="Sign in" text="With Discord. This also adds you to my server." done={Boolean(user)} current={!user}>
+                {user ? (
+                  <span className="ok">Done</span>
+                ) : (
+                  <a className="go" href="/api/auth/discord">
+                    Sign in with Discord
+                  </a>
+                )}
+              </Step>
+              <Step n={2} title="Subscribe" text={`${PRICE_LABEL} with PayPal, until you cancel.`} done={supporter} current={offer || waiting || user?.status === 'pending'}>
+                {supporter && <span className="ok">Done</span>}
+                {!user && later('After step 1')}
+                {waiting && (
+                  <Button className="go" isPending={busy === 'load'} onPress={() => void load('check')}>
+                    {busy === 'load' ? 'Checking…' : 'Check again'}
+                  </Button>
+                )}
+                {offer && (
+                  <Button className="go" isPending={busy === 'subscribe'} onPress={() => void act('subscribe')}>
+                    {busy === 'subscribe' ? 'Opening PayPal…' : 'Subscribe'}
+                  </Button>
+                )}
+              </Step>
+              <Step n={3} title="Get the role" text="The supporter channels open for you." done={open} current={supporter && !open}>
+                {open ? (
+                  <a className="go" href="/discord">
+                    Open Discord
+                  </a>
+                ) : (
+                  later(supporter ? 'Role delayed' : 'After step 2')
+                )}
+              </Step>
+            </ol>
+          )}
+
+          <div className="msg">
+            <div className="hw">
+              <Hexagon fill="#0f232d" stroke="#35d0ba" width={22} />
+              <img className="av" src="/avatar.png" width={614} height={640} alt="" />
+            </div>
+            <p>
+              <b>LittleFran</b> in #supporters-lounge
+              <br />
+              Welcome <span className="at">@{user?.user.name ?? 'you'}</span>, our newest Supporter! ☕
             </p>
-          </>
-        )}
-        {(user?.status === 'active' || user?.status === 'pending') && (
-          <DialogTrigger isOpen={asking} onOpenChange={setAsking}>
-            <Button className="x" isPending={busy === 'cancel'} isDisabled={Boolean(busy) && busy !== 'cancel'}>
-              {busy === 'cancel' ? 'Cancelling…' : 'Cancel subscription'}
-            </Button>
-            <ModalOverlay className="overlay" isDismissable>
-              <Modal className="sheet">
-                <Dialog role="alertdialog" aria-describedby="cancel-effect">
-                  <Heading slot="title">Cancel your subscription?</Heading>
-                  <p id="cancel-effect">{user.until ? `You keep the role until ${day(user.until)}.` : 'No payment has been confirmed, so you will not get the role.'}</p>
-                  <div className="choices">
-                    <Button className="x" autoFocus onPress={() => setAsking(false)}>
-                      Keep it
-                    </Button>
-                    <Button
-                      className="x danger"
-                      onPress={() => {
-                        setAsking(false)
-                        void act('cancel')
-                      }}
-                    >
-                      Cancel subscription
-                    </Button>
-                  </div>
-                </Dialog>
-              </Modal>
-            </ModalOverlay>
-          </DialogTrigger>
-        )}
-        {user && (
-          <Button className="x" isPending={busy === 'logout'} isDisabled={Boolean(busy) && busy !== 'logout'} onPress={() => void act('logout')}>
-            Sign out
-          </Button>
-        )}
-        <a className="back" href="/">
-          Back to home
-        </a>
-      </section>
+          </div>
+
+          {(user?.status === 'active' || user?.status === 'pending') && (
+            <DialogTrigger isOpen={asking} onOpenChange={setAsking}>
+              <Button className="x" isPending={busy === 'cancel'} isDisabled={Boolean(busy) && busy !== 'cancel'}>
+                {busy === 'cancel' ? 'Cancelling…' : 'Cancel subscription'}
+              </Button>
+              <ModalOverlay className="overlay" isDismissable>
+                <Modal className="sheet">
+                  <Dialog role="alertdialog" aria-describedby="cancel-effect">
+                    <Heading slot="title">Cancel your subscription?</Heading>
+                    <p id="cancel-effect">{user.until ? `You keep the role until ${day(user.until)}.` : 'No payment has been confirmed, so you will not get the role.'}</p>
+                    <div className="choices">
+                      <Button className="x" autoFocus onPress={() => setAsking(false)}>
+                        Keep it
+                      </Button>
+                      <Button
+                        className="x danger"
+                        onPress={() => {
+                          setAsking(false)
+                          void act('cancel')
+                        }}
+                      >
+                        Cancel subscription
+                      </Button>
+                    </div>
+                  </Dialog>
+                </Modal>
+              </ModalOverlay>
+            </DialogTrigger>
+          )}
+          {user && (
+            <div className="me">
+              <p>Signed in as {user.user.name}.</p>
+              <Button className="x" isPending={busy === 'logout'} isDisabled={Boolean(busy) && busy !== 'logout'} onPress={() => void act('logout')}>
+                Sign out
+              </Button>
+            </div>
+          )}
+        </section>
+      </div>
+      <p className="note">
+        Renews every month until you cancel. Signing in also adds you to my Discord server. See the <a href="/terms">Terms</a> and the{' '}
+        <a href="/privacy">Privacy Policy</a>.
+      </p>
     </main>
   )
 }
