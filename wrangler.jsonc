@@ -18,11 +18,18 @@
       "d1_databases": [
         { "binding": "DB", "database_name": "im-fran-dev", "database_id": "a9333301-f9a3-4bef-8b93-2a71ba6188a2", "migrations_dir": "migrations" }
       ],
-      // Supporter subscriptions stay off until these are in "vars" (see docs/DEPLOY.md): DISCORD_CLIENT_ID,
-      // DISCORD_GUILD_ID, DISCORD_ROLE_ID, DISCORD_CHANNEL_ID, PAYPAL_PLAN_ID, PAYPAL_WEBHOOK_ID.
       "triggers": { "crons": ["0 * * * *"] },
       "send_email": [{ "name": "EMAIL" }],
-      "vars": { "PAYPAL_ENV": "sandbox", "MAIL_FROM": "coffee@mail.im-fran.dev" }
+      "vars": {
+        "PAYPAL_ENV": "sandbox",
+        "MAIL_FROM": "coffee@mail.im-fran.dev",
+        "DISCORD_CLIENT_ID": "1588025120721604713",
+        "DISCORD_GUILD_ID": "1588022992204464259",
+        "DISCORD_SUPPORTER_ROLE_ID": "1588035971365208085",
+        "DISCORD_SUPPORTER_CHANNEL_ID": "1588036012884365322",
+        "PAYPAL_PLAN_ID": "P-3B256148WX323310VNM26UFI",
+        "PAYPAL_WEBHOOK_ID": "0M831624UK964653E"
+      }
     },
     "production": {
       "name": "im-fran",
@@ -32,7 +39,7 @@
         { "binding": "DB", "database_name": "im-fran", "database_id": "1e0e77d2-cf30-4304-8ea5-42bf2bb893d5", "migrations_dir": "migrations" }
       ],
       // Supporter subscriptions stay off until these are in "vars" (see docs/DEPLOY.md): DISCORD_CLIENT_ID,
-      // DISCORD_GUILD_ID, DISCORD_ROLE_ID, DISCORD_CHANNEL_ID, PAYPAL_PLAN_ID, PAYPAL_WEBHOOK_ID.
+      // DISCORD_GUILD_ID, DISCORD_SUPPORTER_ROLE_ID, DISCORD_SUPPORTER_CHANNEL_ID, PAYPAL_PLAN_ID, PAYPAL_WEBHOOK_ID.
       "triggers": { "crons": ["0 * * * *"] },
       "send_email": [{ "name": "EMAIL" }],
       "vars": { "PAYPAL_ENV": "live", "MAIL_FROM": "coffee@mail.im-fran.dev" }

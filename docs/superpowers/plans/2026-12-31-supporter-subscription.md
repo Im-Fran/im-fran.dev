@@ -72,7 +72,7 @@ assert.equal(entitles(row('ACTIVE', '2027-02-01', '2027-01-05'), now), false)
 **Files:** Create `worker/session.ts`, `worker/session.test.ts`, `worker/discord.ts`. Modify `worker/env.ts`.
 
 **Interfaces — Produces:**
-- `Env` gains optional `DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, DISCORD_BOT_TOKEN, DISCORD_GUILD_ID, DISCORD_ROLE_ID, DISCORD_CHANNEL_ID, PAYPAL_PLAN_ID, PAYPAL_WEBHOOK_ID, SESSION_SECRET`.
+- `Env` gains optional `DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, DISCORD_BOT_TOKEN, DISCORD_GUILD_ID, DISCORD_SUPPORTER_ROLE_ID, DISCORD_SUPPORTER_CHANNEL_ID, PAYPAL_PLAN_ID, PAYPAL_WEBHOOK_ID, SESSION_SECRET`.
 - `type User = { id: string; name: string }`
 - `signSession(user: User, secret: string, now: Date): Promise<string>` / `readSession(cookieHeader: string | null, secret: string, now: Date): Promise<User | null>` — `base64url(JSON {id,name,exp}).base64url(HMAC-SHA256)`, cookie `session`, 30 days, verified with `crypto.subtle.verify`.
 - `authorizeUrl(env, redirectUri, state): string`

@@ -53,13 +53,13 @@ export async function joinGuild(env: Env, fetcher: typeof fetch, userId: string,
 }
 
 export async function setRole(env: Env, fetcher: typeof fetch, userId: string, on: boolean) {
-  const path = `/guilds/${env.DISCORD_GUILD_ID}/members/${userId}/roles/${env.DISCORD_ROLE_ID}`
+  const path = `/guilds/${env.DISCORD_GUILD_ID}/members/${userId}/roles/${env.DISCORD_SUPPORTER_ROLE_ID}`
   const res = await bot(env, fetcher, on ? 'PUT' : 'DELETE', path)
   if (!res.ok && !(!on && res.status === 404)) await fail(on ? 'add role' : 'remove role', res)
 }
 
 export async function sendWelcome(env: Env, fetcher: typeof fetch, userId: string) {
-  const res = await bot(env, fetcher, 'POST', `/channels/${env.DISCORD_CHANNEL_ID}/messages`, {
+  const res = await bot(env, fetcher, 'POST', `/channels/${env.DISCORD_SUPPORTER_CHANNEL_ID}/messages`, {
     content: `Welcome <@${userId}>, our newest Supporter! ☕`,
     allowed_mentions: { users: [userId] },
   })

@@ -62,7 +62,7 @@ PAYPAL_CLIENT_ID=… PAYPAL_SECRET=… node scripts/paypal-setup.mjs live https:
 ```
 
 5. **Variables** in `wrangler.jsonc`, in that environment's `vars`: `DISCORD_CLIENT_ID`, `DISCORD_GUILD_ID`,
-   `DISCORD_ROLE_ID`, `DISCORD_CHANNEL_ID` (right-click and Copy ID with Developer Mode on),
+   `DISCORD_SUPPORTER_ROLE_ID`, `DISCORD_SUPPORTER_CHANNEL_ID` (right-click and Copy ID with Developer Mode on),
    `PAYPAL_PLAN_ID`, `PAYPAL_WEBHOOK_ID`.
 6. **Secrets:** `pnpm wrangler secret put <NAME> --env <environment>` for `DISCORD_CLIENT_SECRET`,
    `DISCORD_BOT_TOKEN` and `SESSION_SECRET` (any long random string, e.g. `openssl rand -base64 32`).

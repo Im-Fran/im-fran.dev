@@ -118,8 +118,8 @@ Desarrollo cobra con dinero de prueba, así que usa **un rol y un canal de prueb
 reales. Cada ambiente tiene su plan y su webhook. En local se prueba con respuestas simuladas;
 los webhooks se prueban en `dev.im-fran.dev`.
 
-- Variables: `DISCORD_CLIENT_ID`, `DISCORD_GUILD_ID`, `DISCORD_ROLE_ID`,
-  `DISCORD_CHANNEL_ID`, `PAYPAL_PLAN_ID`, `PAYPAL_WEBHOOK_ID`.
+- Variables: `DISCORD_CLIENT_ID`, `DISCORD_GUILD_ID`, `DISCORD_SUPPORTER_ROLE_ID`,
+  `DISCORD_SUPPORTER_CHANNEL_ID`, `PAYPAL_PLAN_ID`, `PAYPAL_WEBHOOK_ID`.
 - Secrets: `DISCORD_CLIENT_SECRET`, `DISCORD_BOT_TOKEN`, `SESSION_SECRET`.
 - `scripts/paypal-setup.mjs` crea el producto, el plan de US$8.99 (suspende al primer cobro que
   agote los reintentos) y el webhook, y muestra sus IDs. Lo corres tú con tus credenciales.
