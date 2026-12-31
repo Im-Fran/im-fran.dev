@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { formatUsd } from '../shared/coffee'
-import { CupIcon } from './CupIcon'
+import { coffeeSize, formatUsd } from '../shared/coffee'
+import { CoffeeIcon } from './CupIcon'
 
 type Data = {
   count: number
@@ -28,7 +28,7 @@ export function Wall() {
       <ul>
         {wall.entries.map((e, i) => (
           <li key={`${e.createdAt}-${i}`} className="b">
-            <CupIcon />
+            <CoffeeIcon size={coffeeSize(e.cents)} />
             <div className="who">
               <b>{e.name}</b>
               {e.message && <p>{e.message}</p>}

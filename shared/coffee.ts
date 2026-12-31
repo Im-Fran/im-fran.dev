@@ -42,3 +42,11 @@ export function parseOrder(body: unknown, plugins: Plugin[]): Order | { error: s
 export function formatUsd(cents: number): string {
   return `US$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`
 }
+
+export type CoffeeSize = 'small' | 'medium' | 'large' | 'bag'
+
+export function coffeeSize(cents: number): CoffeeSize {
+  if (cents >= 2000) return 'bag'
+  if (cents >= 1000) return 'large'
+  return cents >= 500 ? 'medium' : 'small'
+}
