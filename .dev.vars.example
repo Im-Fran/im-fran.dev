@@ -7,3 +7,13 @@ SITE_URL=http://localhost:3000
 # SANDBOX_COUPONS=true
 # Gets the alerts when a coupon or email fails.
 NOTIFY_EMAIL=owner@example.com
+# Supporter subscriptions: all nine, or the feature stays off (docs/DEPLOY.md).
+# DISCORD_CLIENT_ID=
+# DISCORD_CLIENT_SECRET=
+# DISCORD_BOT_TOKEN=
+# DISCORD_GUILD_ID=
+# DISCORD_ROLE_ID=
+# DISCORD_CHANNEL_ID=
+# PAYPAL_PLAN_ID=
+# PAYPAL_WEBHOOK_ID=
+# SESSION_SECRET=

@@ -12,16 +12,14 @@ export async function sendThanks(env: Env, to: string, coupon: { code: string; p
   })
 }
 
-export async function notifyOwner(env: Env, orderId: string, reason: string) {
-  console.error(`order ${orderId}: ${reason}`)
+export async function alert(env: Env, subject: string, text: string) {
+  console.error(`${subject}: ${text}`)
   try {
-    await env.EMAIL.send({
-      from: env.MAIL_FROM,
-      to: env.NOTIFY_EMAIL,
-      subject: `Coffee order ${orderId} needs attention`,
-      text: reason,
-    })
+    await env.EMAIL.send({ from: env.MAIL_FROM, to: env.NOTIFY_EMAIL, subject, text })
   } catch (error) {
     console.error('could not notify the owner', error)
   }
 }
+
+export const notifyOwner = (env: Env, orderId: string, reason: string) =>
+  alert(env, `Coffee order ${orderId} needs attention`, reason)

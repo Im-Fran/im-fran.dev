@@ -3,6 +3,7 @@ import { PLUGINS } from '../shared/plugins.ts'
 import { notifyOwner, sendThanks } from './email.ts'
 import type { Env } from './env.ts'
 import { captureOrder, createOrder } from './paypal.ts'
+import { reconcile, route as supporter } from './supporter.ts'
 import { addCoupon } from './voxel.ts'
 
 type Donation = {
@@ -136,7 +137,7 @@ export async function handle(request: Request, env: Env, fetcher: typeof fetch =
     if (route === 'POST /api/coffee/capture') return await capture(request, env, fetcher)
     if (route === 'GET /api/wall') return await wall(request, env)
     if (route === 'GET /api/version') return reply({ version: env.VERSION ?? 'local', environment: env.ENVIRONMENT ?? 'local' })
-    return reply({ error: 'Not found.' }, 404)
+    return (await supporter(request, env, fetcher)) ?? reply({ error: 'Not found.' }, 404)
   } catch (error) {
     console.error(route, error)
     return reply({ error: 'Something went wrong. Please try again.' }, 502)
@@ -145,4 +146,5 @@ export async function handle(request: Request, env: Env, fetcher: typeof fetch =
 
 export default {
   fetch: (request: Request, env: Env) => handle(request, env),
+  scheduled: (_event: unknown, env: Env) => reconcile(env),
 }

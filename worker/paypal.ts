@@ -4,7 +4,7 @@ export type Capture = { status: 'paid' | 'pending' | 'failed'; cents: number; cu
 
 const FAILED: Capture = { status: 'failed', cents: 0, currency: '', email: '' }
 
-async function api(env: Env, fetcher: typeof fetch) {
+export async function api(env: Env, fetcher: typeof fetch) {
   if (env.PAYPAL_ENV !== 'live' && env.PAYPAL_ENV !== 'sandbox') throw new Error('PAYPAL_ENV must be live or sandbox')
   const base = env.PAYPAL_ENV === 'live' ? 'https://api-m.paypal.com' : 'https://api-m.sandbox.paypal.com'
   const res = await fetcher(`${base}/v1/oauth2/token`, {
@@ -24,12 +24,12 @@ async function api(env: Env, fetcher: typeof fetch) {
         prefer: 'return=representation',
         ...(requestId && { 'paypal-request-id': requestId }),
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: typeof body === 'string' || body === undefined ? body : JSON.stringify(body),
     })
 }
 
 // Issue codes and PayPal's debug id only: enough to diagnose, nothing about the donor.
-async function reason(res: Response) {
+export async function reason(res: Response) {
   const body = (await res.json().catch(() => ({}))) as { name?: string; debug_id?: string; details?: { issue: string }[] }
   const issues = body.details?.map((d) => d.issue).join(', ') || body.name
   return [res.status, issues, body.debug_id && `(debug_id ${body.debug_id})`].filter(Boolean).join(' ')
