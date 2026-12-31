@@ -13,6 +13,8 @@
   "env": {
     "development": {
       "name": "im-fran-dev",
+      "routes": [{ "pattern": "dev.im-fran.dev", "custom_domain": true }],
+      "workers_dev": false,
       "d1_databases": [
         { "binding": "DB", "database_name": "im-fran-dev", "database_id": "a9333301-f9a3-4bef-8b93-2a71ba6188a2", "migrations_dir": "migrations" }
       ],
@@ -21,6 +23,8 @@
     },
     "production": {
       "name": "im-fran",
+      "routes": [{ "pattern": "im-fran.dev", "custom_domain": true }],
+      "workers_dev": false,
       "d1_databases": [
         { "binding": "DB", "database_name": "im-fran", "database_id": "1e0e77d2-cf30-4304-8ea5-42bf2bb893d5", "migrations_dir": "migrations" }
       ],

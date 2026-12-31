@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { DevBadge } from '../../components/DevBadge'
 import '../style.css'
 
 type Result = {
@@ -45,6 +46,7 @@ export default function Page() {
 
   return (
     <main className="thanks">
+      <DevBadge />
       <section className="b" aria-live="polite">
         {error ? (
           <>
