@@ -86,9 +86,13 @@ jobs:
           version=${TAG#v}
           version=${version%.dev}
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          pnpm wrangler deploy --env "$TARGET" --var "VERSION:$version" --var "ENVIRONMENT:$TARGET" | tee deploy.log
-          url=$(grep -oE 'https://[^ ]+\.workers\.dev' deploy.log | head -1)
-          [ -n "$url" ] || { echo "::error::No workers.dev URL in the deploy output"; exit 1; }
+          # The domains declared in wrangler.jsonc.
+          case "$TARGET" in
+            production) url=https://im-fran.dev ;;
+            development) url=https://dev.im-fran.dev ;;
+            *) echo "::error::No domain for $TARGET"; exit 1 ;;
+          esac
+          pnpm wrangler deploy --env "$TARGET" --var "VERSION:$version" --var "ENVIRONMENT:$TARGET"
           echo "url=$url" >> "$GITHUB_OUTPUT"
       - name: Verify the live version
         env:

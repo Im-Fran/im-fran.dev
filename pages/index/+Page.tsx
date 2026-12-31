@@ -1,11 +1,13 @@
 import { Coffee, GitHub, Hexagon, SimpleCoreAPI, SpigotMC, Voxel } from '../../components/icons'
 import { CoffeeDialog } from '../../components/CoffeeDialog'
+import { DevBadge } from '../../components/DevBadge'
 import { Wall } from '../../components/Wall'
 import '../style.css'
 
 export default function Page() {
   return (
     <main>
+      <DevBadge />
       <div className="g">
         <section className="b hero">
           <Hexagon className="w" stroke="#35d0ba" width={30} />

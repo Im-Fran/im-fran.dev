@@ -64,3 +64,4 @@ dialog :focus-visible{outline:3px solid var(--yel);outline-offset:2px}
 .thanks{max-width:480px}.thanks .b{display:grid;gap:14px;text-align:center}.thanks h1{font-size:40px}
 .thanks code{font:700 20px 'JetBrains Mono',monospace;color:var(--yel);user-select:all;overflow-wrap:anywhere}
 .back{color:var(--teal);text-decoration:underline}
+.env{display:block;width:fit-content;margin:0 auto 14px;padding:6px 14px;border:2px dashed var(--amb);border-radius:999px;color:var(--amb);font-size:14px;font-weight:700;text-align:center}

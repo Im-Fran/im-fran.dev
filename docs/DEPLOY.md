@@ -2,12 +2,13 @@
 
 Merging to `dev` publishes nothing. A tag does.
 
-| Tag | GitHub environment | Worker | D1 database | PayPal |
-| --- | --- | --- | --- | --- |
-| `vX.Y.Z.dev` | `development` | `im-fran-dev` | `im-fran-dev` | sandbox |
-| `vX.Y.Z` | `production` | `im-fran` | `im-fran` | live |
+| Tag | GitHub environment | Worker | D1 database | PayPal | Domain |
+| --- | --- | --- | --- | --- | --- |
+| `vX.Y.Z.dev` | `development` | `im-fran-dev` | `im-fran-dev` | sandbox | `dev.im-fran.dev` |
+| `vX.Y.Z` | `production` | `im-fran` | `im-fran` | live | `im-fran.dev` |
 
-Any other tag fails. Both are served from `workers.dev`; no custom domain is configured yet.
+Any other tag fails. The domains are declared in `wrangler.jsonc` (`workers.dev` is off), and the
+development site shows a "Development Environment" badge.
 
 ## Publish
 
@@ -23,7 +24,8 @@ Release to development first and try it. The pipeline does not enforce that orde
 ## One-time setup
 
 1. **GitHub environments** `development` and `production`, limited to `v*` tags, each with the
-   secrets `CLOUDFLARE_API_TOKEN` (Workers Scripts: Edit, D1: Edit) and `CLOUDFLARE_ACCOUNT_ID`.
+   secrets `CLOUDFLARE_API_TOKEN` (Workers Scripts: Edit, D1: Edit;
+   add Workers Routes: Edit on the `im-fran.dev` zone to attach or change a domain) and `CLOUDFLARE_ACCOUNT_ID`.
 2. **Tag rules:** protect `v*` tags from being moved or deleted.
 3. **Email:** onboard `mail.im-fran.dev` as a sending domain in Cloudflare Email Service (the sender is `coffee@mail.im-fran.dev`). Sending to donors needs Workers Paid.
 4. **Worker secrets**, per environment (sandbox keys for development, live keys for production):
