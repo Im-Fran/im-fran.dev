@@ -54,7 +54,7 @@ export default function Page() {
           <SimpleCoreAPI />
           <span>
             <b>SimpleCoreAPI</b>
-            <small>Kotlin library for plugins</small>
+            <small>Kotlin library for plugins, on GitHub</small>
           </span>
           <em>
             <GitHub />
@@ -64,6 +64,9 @@ export default function Page() {
         <CoffeeDialog />
       </div>
       <Wall />
+      <footer className="foot">
+        <a href="/legal">Terms &amp; Privacy</a>
+      </footer>
     </main>
   )
 }

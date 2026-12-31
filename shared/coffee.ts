@@ -38,3 +38,7 @@ export function parseOrder(body: unknown, plugins: Plugin[]): Order | { error: s
   }
   return { cents, name: name.trim(), message: message.trim(), resourceId: plugin }
 }
+
+export function formatUsd(cents: number): string {
+  return `US$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`
+}
