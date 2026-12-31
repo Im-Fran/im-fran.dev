@@ -24,7 +24,7 @@ Release to development first and try it. The pipeline does not enforce that orde
 ## One-time setup
 
 1. **GitHub environments** `development` and `production`, limited to `v*` tags, each with the
-   secrets `CLOUDFLARE_API_TOKEN` (Workers Scripts: Edit, D1: Edit;
+   secrets `CLOUDFLARE_API_TOKEN` (Workers Scripts: Edit, D1: Edit, Workers R2 Storage: Edit;
    add Workers Routes: Edit on the `im-fran.dev` zone to attach or change a domain) and `CLOUDFLARE_ACCOUNT_ID`.
 2. **Tag rules:** protect `v*` tags from being moved or deleted.
 3. **Email:** onboard `mail.im-fran.dev` as a sending domain in Cloudflare Email Service (the sender is `coffee@mail.im-fran.dev`). Sending to donors needs Workers Paid.
@@ -43,6 +43,52 @@ pnpm wrangler secret put VOXEL_API_KEY --env production
 ```
 
 The databases were created with `wrangler d1 create`; their ids are in `wrangler.jsonc`.
+
+## CDN
+
+Images and fonts live in `assets/` and are imported from the code, so their names carry a hash. A
+deploy builds with `CDN_URL`, uploads them to the environment's bucket and then publishes. JS and CSS
+stay on the Worker, and so does everything in a local build.
+
+| Environment | Bucket | Domain |
+| --- | --- | --- |
+| `development` | `im-fran-cdn-dev` | `cdn-dev.im-fran.dev` |
+| `production` | `im-fran-cdn` | `cdn.im-fran.dev` |
+
+Once, **before the first deploy** (the zone id is on the `im-fran.dev` overview page):
+
+```sh
+pnpm wrangler r2 bucket create im-fran-cdn-dev
+pnpm wrangler r2 bucket domain add im-fran-cdn-dev --domain cdn-dev.im-fran.dev --zone-id <zone id> --min-tls 1.2
+echo '{"rules":[{"allowed":{"origins":["https://dev.im-fran.dev"],"methods":["GET","HEAD"]}}]}' > cors.json
+pnpm wrangler r2 bucket cors set im-fran-cdn-dev --file cors.json
+
+pnpm wrangler r2 bucket create im-fran-cdn
+pnpm wrangler r2 bucket domain add im-fran-cdn --domain cdn.im-fran.dev --zone-id <zone id> --min-tls 1.2
+echo '{"rules":[{"allowed":{"origins":["https://im-fran.dev"],"methods":["GET","HEAD"]}}]}' > cors.json
+pnpm wrangler r2 bucket cors set im-fran-cdn --file cors.json
+rm cors.json
+```
+
+Without the CORS rule the browser refuses the fonts.
+
+## Refresh the development data
+
+The `Refresh dev data` workflow replaces the development database (tables, columns and rows) with an
+anonymized copy of production, then copies the production CDN into the development one. Everything
+in the development database is lost, test subscriptions included. Production is only read, and its
+database is blocked while it is exported (seconds at this size).
+
+```sh
+gh workflow run refresh-dev-data.yml --ref dev -f confirm=refresh-dev
+```
+
+Once: create the GitHub environment `refresh-dev`, limited to the `dev` branch, with the secrets
+`CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (D1: Edit, Workers R2 Storage: Edit).
+
+A migration that adds a table or column must also classify it in `scripts/refresh-dev-data.mjs`
+(copied or anonymized); `pnpm test` fails until it does. To rehearse against the local databases:
+`node scripts/refresh-dev-data.mjs --local`.
 
 ## Supporter subscriptions
 

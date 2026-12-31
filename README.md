@@ -86,7 +86,7 @@ Local email is logged, not sent. Sandbox payments show a coupon code but do not 
 ## 🌐 Deployment
 
 Tags deploy, merges do not: `vX.Y.Z.dev` goes to development (PayPal sandbox) and `vX.Y.Z` to
-production (PayPal live). Setup, secrets and rollback are in [docs/DEPLOY.md](docs/DEPLOY.md).
+production (PayPal live). Setup, secrets, CDN, dev data refresh and rollback are in [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## 🛡 Moderation
 
@@ -107,7 +107,7 @@ components/            coffee dialog, wall, SVG icons
 shared/                amount rules and plugin list, used by page and Worker
 worker/                API: PayPal, voxel.shop, Discord, email, D1
 migrations/            database schema
-scripts/               release tag and deploy checks
+scripts/               release tag, deploy checks, CDN upload and dev data refresh
 wrangler.jsonc         Worker and environment configuration
 ```
 
