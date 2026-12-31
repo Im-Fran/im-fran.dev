@@ -25,7 +25,8 @@ export default function Page() {
         <li>The name and message you type, both optional.</li>
       </ul>
       <p>
-        Your name and message are shown publicly on the coffee wall. Your email and the amount are not. Card and
+        Your name, message and amount are shown publicly on the coffee wall, and the amount counts towards the
+        total shown there. Your email is not shown. Card and
         bank details are entered on PayPal and never reach this site.
       </p>
 

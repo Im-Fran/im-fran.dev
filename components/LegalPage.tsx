@@ -13,7 +13,7 @@ export function LegalPage({ title, children }: { title: string; children: ReactN
         <a href="/privacy">Privacy Policy</a>
       </nav>
       <h1>{title}</h1>
-      <p>Last updated: December 30, 2026.</p>
+      <p>Last updated: December 31, 2026.</p>
       {children}
     </main>
   )

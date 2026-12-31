@@ -137,7 +137,7 @@ export function CoffeeDialog() {
                 <TextArea rows={3} />
               </TextField>
               <p className="note">
-                Your name and message will be public. Your email will not. <a href="/privacy" target="_blank">Privacy Policy</a>
+                Your name, message and amount will be public. Your email will not. <a href="/privacy" target="_blank">Privacy Policy</a>
               </p>
 
               <p className="err" role="alert">
