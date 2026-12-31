@@ -95,7 +95,7 @@ function setup() {
     if (url.includes('/v1/payments/sale/')) return json({}, 404)
     if (url.endsWith('/oauth2/token')) return json({ access_token: 'user-token' })
     if (url.endsWith('/users/@me')) return json({ id: FRAN, username: 'fran', global_name: 'Fran' })
-    if (url.includes('discord.com')) {
+    if (url.startsWith('https://discord.com/')) {
       const path = url.replace('https://discord.com/api/v10', '')
       if (path.includes('/roles/') && state.memberGone) return json({ code: 10007 }, 404)
       if (path.includes('/roles/') && state.roleDown) return json({ code: 50013 }, 403)
