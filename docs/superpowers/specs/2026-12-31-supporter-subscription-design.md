@@ -30,7 +30,8 @@ Los canales exclusivos no necesitan código: se abren al rol en los permisos de 
 
 | Situación | Rol |
 |---|---|
-| Suscripción activa | sí |
+| Suscripción activa, con al menos un cobro confirmado | sí |
+| Aprobada, sin cobro confirmado | no (la página lo dice) |
 | Cobro fallido, PayPal reintentando | sí |
 | Suspendida por PayPal (cobro fallido) | no, desde que termina lo pagado |
 | Cancelada | sí, hasta que termine lo pagado |
@@ -41,6 +42,10 @@ suscribir cuando termine el periodo pagado (una suspendida se cancela al crear l
 Los intentos sin aprobar no cuentan y se dejan de revisar a los 3 días. Si por dos pestañas se
 aprueban dos, se cancela la segunda y se te avisa para reembolsarla. El rol se quita solo si
 ninguna suscripción de la persona lo da.
+
+Ajustes tras la revisión del código: máximo 5 intentos sin aprobar al día; quien sale del
+servidor no genera correo (recupera el rol al volver a entrar o en la revisión diaria); un
+cambio de plan no afecta a quienes ya pagan.
 
 ## Enfoques
 
