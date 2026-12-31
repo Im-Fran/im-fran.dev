@@ -28,6 +28,13 @@ async function api(env: Env, fetcher: typeof fetch) {
     })
 }
 
+// Issue codes and PayPal's debug id only: enough to diagnose, nothing about the donor.
+async function reason(res: Response) {
+  const body = (await res.json().catch(() => ({}))) as { name?: string; debug_id?: string; details?: { issue: string }[] }
+  const issues = body.details?.map((d) => d.issue).join(', ') || body.name
+  return [res.status, issues, body.debug_id && `(debug_id ${body.debug_id})`].filter(Boolean).join(' ')
+}
+
 export async function createOrder(env: Env, fetcher: typeof fetch, cents: number, origin: string) {
   const call = await api(env, fetcher)
   const res = await call('/v2/checkout/orders', 'POST', {
@@ -44,7 +51,7 @@ export async function createOrder(env: Env, fetcher: typeof fetch, cents: number
       },
     },
   }, crypto.randomUUID())
-  if (!res.ok) throw new Error(`PayPal create order: ${res.status}`)
+  if (!res.ok) throw new Error(`PayPal create order: ${await reason(res)}`)
   const data = (await res.json()) as { id: string; links: { rel: string; href: string }[] }
   const url = data.links.find((l) => l.rel === 'payer-action' || l.rel === 'approve')?.href
   if (!url) throw new Error('PayPal create order: no approval link')
