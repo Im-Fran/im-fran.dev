@@ -10,6 +10,8 @@ type State =
   | { user: { id: string; name: string }; status: 'none' | 'pending' | 'suspended' | 'active' | 'cancelled'; until: string | null; roleOk: boolean }
 
 const UNREACHABLE = 'We could not reach the server. Please try again.'
+// Back from PayPal, the payment can take a few seconds to show: look again this many times before asking.
+const RECHECKS = 5
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { dateStyle: 'long' })
 
@@ -33,6 +35,8 @@ const later = (text: string) => (
   </span>
 )
 
+const pendingNote = (text: string) => <span className="later">{text}</span>
+
 export default function Page() {
   const [state, setState] = useState<State | null>(null)
   const [error, setError] = useState('')
@@ -41,6 +45,7 @@ export default function Page() {
   const [notice, setNotice] = useState('')
   const [unavailable, setUnavailable] = useState(false)
   const [asking, setAsking] = useState(false)
+  const [rechecks, setRechecks] = useState(0)
   const heading = useRef<HTMLHeadingElement>(null)
 
   const fail = useCallback((e: unknown) => {
@@ -116,6 +121,18 @@ export default function Page() {
   const waiting = user?.status === 'pending' || (user?.status === 'none' && returned)
   const offer = (user?.status === 'none' && !returned) || user?.status === 'suspended'
 
+  const loading = !state && !error
+  const processing = returned && !error && (loading || (waiting && rechecks < RECHECKS))
+
+  useEffect(() => {
+    if (!processing || !state || busy) return
+    const timer = setTimeout(() => {
+      setRechecks((n) => n + 1)
+      void load()
+    }, 3000)
+    return () => clearTimeout(timer)
+  }, [processing, state, busy, rechecks, load])
+
   // The channels only open once the role is really on the account.
   const open = supporter && Boolean(user?.roleOk)
   const channel = open ? <Hash /> : <Lock />
@@ -159,7 +176,7 @@ export default function Page() {
             {user?.status === 'cancelled' && user.until && <p>Cancelled. You keep access until {day(user.until)}.</p>}
             {user && !user.roleOk && <p>Your role is delayed. It is retried automatically; signing out and in again also adds you back to my server.</p>}
             {user?.status === 'suspended' && <p>Your last payment failed, so the role was removed. Subscribe again to get it back.</p>}
-            {waiting && <p>{busy === 'load' ? 'Confirming your subscription…' : 'No payment confirmation from PayPal yet.'}</p>}
+            {waiting && <p>{processing || busy === 'load' ? 'Confirming your subscription…' : 'No payment confirmation from PayPal yet.'}</p>}
             {busy === 'cancel' && <p>Cancelling your subscription…</p>}
             {notice && <p>{notice}</p>}
             {error && <p className="err">{error}</p>}
@@ -171,21 +188,29 @@ export default function Page() {
             </Button>
           )}
 
-          {state && (
+          {(state || loading) && (
             <ol className="steps">
-              <Step n={1} title="Sign in" text="With Discord. This also adds you to my server." done={Boolean(user)} current={!user}>
-                {user ? (
+              <Step n={1} title="Sign in" text="With Discord. This also adds you to my server." done={Boolean(user) || processing} current={Boolean(state) && !user}>
+                {user || processing ? (
                   <span className="ok">Done</span>
-                ) : (
+                ) : state ? (
                   <a className="go" href="/api/auth/discord">
                     Sign in with Discord
                   </a>
+                ) : (
+                  pendingNote('Loading…')
                 )}
               </Step>
-              <Step n={2} title="Subscribe" text={`${PRICE_LABEL} with PayPal, until you cancel.`} done={supporter} current={offer || waiting || user?.status === 'pending'}>
+              <Step n={2} title="Subscribe" text={`${PRICE_LABEL} with PayPal, until you cancel.`} done={supporter} current={processing || offer || waiting || user?.status === 'pending'}>
                 {supporter && <span className="ok">Done</span>}
-                {!user && later('After step 1')}
-                {waiting && (
+                {processing ? (
+                  pendingNote('Processing…')
+                ) : loading ? (
+                  pendingNote('Loading…')
+                ) : (
+                  state && !state.user && later('After step 1')
+                )}
+                {waiting && !processing && (
                   <Button className="go" isPending={busy === 'load'} onPress={() => void load('check')}>
                     {busy === 'load' ? 'Checking…' : 'Check again'}
                   </Button>
@@ -201,6 +226,10 @@ export default function Page() {
                   <a className="go" href="/discord">
                     Open Discord
                   </a>
+                ) : processing ? (
+                  pendingNote('Processing…')
+                ) : loading ? (
+                  pendingNote('Loading…')
                 ) : (
                   later(supporter ? 'Role delayed' : 'After step 2')
                 )}
