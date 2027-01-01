@@ -7,8 +7,8 @@
   },
   "scripts": {
     "dev": "vike dev",
-    "build": "vike build",
-    "preview": "vike build && wrangler dev --port 3000",
+    "build": "vike build && node scripts/strip-font-preloads.mjs",
+    "preview": "pnpm build && wrangler dev --port 3000",
     "typecheck": "tsc --noEmit",
     "test": "node --test",
     "dev:api": "wrangler dev",

@@ -1,0 +1,41 @@
+name: Refresh dev data
+
+# Replaces the development database with an anonymized copy of production and copies the production
+# CDN into the development one. Manual only: it destroys whatever the development database holds.
+# See scripts/refresh-dev-data.mjs.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "refresh-dev" to wipe the development database'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    name: Refresh
+    # Only the reviewed script of the default branch ever touches production data.
+    if: github.ref == 'refs/heads/dev' && inputs.confirm == 'refresh-dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: refresh-dev
+    # The same group as a development deploy: they migrate the same database.
+    concurrency:
+      group: deploy-development
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The token is set only here, so the actions and `pnpm install` never see it.
+      - name: Refresh the development data
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/refresh-dev-data.mjs
