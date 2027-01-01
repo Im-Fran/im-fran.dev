@@ -1,5 +1,8 @@
-import { sendAccess } from './email.ts'
+import { SUPER_PLUGINS } from '../shared/plugins.ts'
+import { accountOf } from './account.ts'
+import { alert, sendAccess } from './email.ts'
 import type { Env } from './env.ts'
+import { addBuyer, ownsResource } from './voxel.ts'
 
 type Charge = { resource_id: number | null; voided_at: string | null }
 
@@ -34,4 +37,50 @@ export async function sendPending(env: Env, discordId: string | null = null) {
       await mark(null)
     }
   }
+}
+
+/** Spends the oldest free access on a plugin and adds the person as its buyer on voxel.shop. */
+export async function unlock(env: Env, fetcher: typeof fetch, discordId: string, resourceId: unknown, now: Date) {
+  const plugin = SUPER_PLUGINS.find((p) => p.resourceId === resourceId)
+  if (!plugin) return { error: 'That plugin cannot be unlocked.', status: 400 }
+  const { voxelUserId } = await accountOf(env, discordId)
+  if (!voxelUserId) return { error: 'Link your voxel.shop account first.', status: 409 }
+  const already = { error: `${plugin.name} is already unlocked.`, status: 409 }
+  if ((await accessOf(env, discordId)).unlocked.includes(plugin.resourceId)) return already
+
+  // Sandbox money is free, so it must not buy a real plugin (same rule as the coffee coupons).
+  const real = env.PAYPAL_ENV === 'live' || env.SANDBOX_COUPONS === 'true'
+  const at = now.toISOString()
+  try {
+    if (real && (await ownsResource(env, fetcher, plugin.resourceId, voxelUserId))) {
+      // Bought it already: show it as unlocked in a row of its own, so no access is spent.
+      await env.DB.prepare("INSERT INTO payments (subscription_id, paid_at, discord_id, resource_id, unlocked_at, emailed_at) VALUES ('owned', ?, ?, ?, ?, ?)")
+        .bind(crypto.randomUUID(), discordId, plugin.resourceId, at, at)
+        .run()
+      return null
+    }
+    const claim = await env.DB.prepare(
+      `UPDATE payments SET resource_id = ?, unlocked_at = ?
+       WHERE rowid = (SELECT rowid FROM payments WHERE discord_id = ? AND resource_id IS NULL AND voided_at IS NULL ORDER BY paid_at LIMIT 1)`,
+    )
+      .bind(plugin.resourceId, at, discordId)
+      .run()
+    if (!claim.meta.changes) return { error: 'You have no access left to use.', status: 409 }
+  } catch (error) {
+    // Another tab got there first.
+    if (String(error).includes('UNIQUE')) return already
+    throw error
+  }
+
+  if (!real) return null
+  try {
+    await addBuyer(env, fetcher, plugin.resourceId, voxelUserId)
+  } catch (error) {
+    await env.DB.prepare('UPDATE payments SET resource_id = NULL, unlocked_at = NULL WHERE discord_id = ? AND resource_id = ?')
+      .bind(discordId, plugin.resourceId)
+      .run()
+    await alert(env, 'Plugin unlock needs attention', `Could not add voxel.shop user ${voxelUserId} to ${plugin.name} (Discord ${discordId}): ${error}`)
+    return { error: 'voxel.shop did not answer. Your access was not used.', status: 502 }
+  }
+  return null
 }

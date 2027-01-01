@@ -32,6 +32,9 @@ function setup() {
     roleDown: false,
     welcomeDown: false,
     broken: '',
+    owned: false,
+    voxelDown: false,
+    granted: [] as string[],
     signature: 'SUCCESS',
     verifyBody: '',
     memberGone: false,
@@ -73,6 +76,14 @@ function setup() {
     const url = String(input)
     const method = init?.method ?? 'GET'
     if (url.endsWith('/v1/oauth2/token')) return json({ access_token: 't' })
+    if (url === 'https://api.voxel.shop/v1/getResourceUserData') {
+      return json({ response: { success: true, resource: { purchaseValid: state.owned } } })
+    }
+    if (url === 'https://api.voxel.shop/v1/addBuyer') {
+      if (state.voxelDown) return json({ response: { success: false } })
+      state.granted.push((init!.body as URLSearchParams).get('resource_id')!)
+      return json({ response: { success: true } })
+    }
     if (url.startsWith('https://api.voxel.shop/v1/getUserId?')) {
       const found = new URL(url).searchParams.get('username') === 'fran'
       return json({ response: found ? { success: true, user: { id: 42, username: 'Fran' } } : { success: false } })
@@ -652,4 +663,56 @@ test('account routes need a session and the same origin', async () => {
   const s = setup()
   assert.equal((await s.call('POST', '/api/supporter/account')).status, 401)
   assert.equal((await s.call('POST', '/api/supporter/voxel', { who: FRAN, origin: 'https://evil.test' })).status, 403)
+})
+
+async function ready() {
+  const s = setup()
+  s.env.SANDBOX_COUPONS = 'true'
+  s.add('I-1')
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  await post(s, 'voxel', { username: 'fran' })
+  return s
+}
+
+test('unlocking spends one access and adds the buyer', async () => {
+  const s = await ready()
+  const { data } = await post(s, 'unlock', { resourceId: 1478 })
+  assert.deepEqual([data.available, data.unlocked, s.state.granted], [0, [1478], ['1478']])
+  const again = await post(s, 'unlock', { resourceId: 1645 })
+  assert.deepEqual([again.status, again.data.error], [409, 'You have no access left to use.'])
+})
+
+test('two unlocks at once spend one access', async () => {
+  const s = await ready()
+  s.add('I-1', 'ACTIVE', '2027-02-05T00:00:00Z')
+  await sync(s.env, s.fetcher, 'I-1', at('2027-02-06T00:00:00Z'))
+  await Promise.all([post(s, 'unlock', { resourceId: 1478 }), post(s, 'unlock', { resourceId: 1478 })])
+  assert.equal((await accessOf(s.env, FRAN)).available, 1)
+  assert.equal(s.state.granted.length, 1)
+})
+
+test('a failed addBuyer keeps the access and alerts', async () => {
+  const s = await ready()
+  s.state.voxelDown = true
+  assert.equal((await post(s, 'unlock', { resourceId: 1478 })).status, 502)
+  assert.equal((await accessOf(s.env, FRAN)).available, 1)
+  assert.equal(s.state.mails.at(-1)!.to, 'owner@example.com')
+})
+
+test('a plugin already owned is marked without spending an access', async () => {
+  const s = await ready()
+  s.state.owned = true
+  const { data } = await post(s, 'unlock', { resourceId: 1478 })
+  assert.deepEqual([data.available, data.unlocked, s.state.granted], [1, [1478], []])
+})
+
+test('only Super plugins, only with voxel linked, and sandbox never adds buyers', async () => {
+  const s = setup()
+  s.add('I-1')
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  assert.equal((await post(s, 'unlock', { resourceId: 1 })).status, 400)
+  assert.equal((await post(s, 'unlock', { resourceId: 1478 })).status, 409)
+  await post(s, 'voxel', { username: 'fran' })
+  assert.equal((await post(s, 'unlock', { resourceId: 1478 })).status, 200)
+  assert.deepEqual(s.state.granted, [])
 })

@@ -1,5 +1,5 @@
 import { entitles, paidUntil } from '../shared/supporter.ts'
-import { accessOf, sendPending } from './access.ts'
+import { accessOf, sendPending, unlock } from './access.ts'
 import { accountOf, linkVoxel, saveAccount } from './account.ts'
 import { authorizeUrl, exchangeCode, joinGuild, sendWelcome, setRole } from './discord.ts'
 import { alert } from './email.ts'
@@ -422,6 +422,12 @@ export async function route(request: Request, env: Env, fetcher: typeof fetch): 
   if (name === 'POST /api/supporter/account' || name === 'POST /api/supporter/voxel') {
     if (!user) return reply({ error: 'Sign in first.' }, 401)
     const failed = pathname.endsWith('/voxel') ? await linkVoxel(request, env, fetcher, user) : await saveAccount(request, env, user)
+    return failed ? reply({ error: failed.error }, failed.status) : reply(await view(env, user))
+  }
+  if (name === 'POST /api/supporter/unlock') {
+    if (!user) return reply({ error: 'Sign in first.' }, 401)
+    const body = (await request.json().catch(() => null)) as { resourceId?: unknown } | null
+    const failed = await unlock(env, fetcher, user.id, body?.resourceId, new Date())
     return failed ? reply({ error: failed.error }, failed.status) : reply(await view(env, user))
   }
   if (name === 'POST /api/supporter/recheck') return user ? recheck(env, fetcher, user) : reply({ error: 'Sign in first.' }, 401)
