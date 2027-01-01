@@ -4,14 +4,18 @@ import { alert, sendAccess } from './email.ts'
 import type { Env } from './env.ts'
 import { addBuyer, ownsResource } from './voxel.ts'
 
-type Charge = { resource_id: number | null; voided_at: string | null }
+type Charge = { resource_id: number | null; unlocked_at: string | null; voided_at: string | null }
 
 export async function accessOf(env: Env, discordId: string) {
-  const { results } = await env.DB.prepare('SELECT resource_id, voided_at FROM payments WHERE discord_id = ?').bind(discordId).all<Charge>()
+  const { results } = await env.DB.prepare('SELECT resource_id, unlocked_at, voided_at FROM payments WHERE discord_id = ?')
+    .bind(discordId)
+    .all<Charge>()
   return {
     member: results.length > 0,
     available: results.filter((r) => r.resource_id === null && !r.voided_at).length,
-    unlocked: results.flatMap((r) => (r.resource_id === null ? [] : [r.resource_id])),
+    unlocked: results.flatMap((r) => (r.resource_id !== null && r.unlocked_at ? [r.resource_id] : [])),
+    // Claimed, but nothing says voxel got it: the request was cut short. It can be finished.
+    pending: results.flatMap((r) => (r.resource_id !== null && !r.unlocked_at && !r.voided_at ? [r.resource_id] : [])),
   }
 }
 
@@ -46,17 +50,41 @@ export async function unlock(env: Env, fetcher: typeof fetch, discordId: string,
   const { voxelUserId } = await accountOf(env, discordId)
   if (!voxelUserId) return { error: 'Link your voxel.shop account first.', status: 409 }
   const already = { error: `${plugin.name} is already unlocked.`, status: 409 }
-  const { unlocked, available } = await accessOf(env, discordId)
+  const failed = { error: 'voxel.shop did not answer. Please try again.', status: 502 }
+  // An access refunded before it was delivered must not block the plugin for another one.
+  await env.DB.prepare('UPDATE payments SET resource_id = NULL WHERE discord_id = ? AND resource_id = ? AND unlocked_at IS NULL AND voided_at IS NOT NULL')
+    .bind(discordId, plugin.resourceId)
+    .run()
+  const { unlocked, pending, available } = await accessOf(env, discordId)
   if (unlocked.includes(plugin.resourceId)) return already
-  const none = { error: 'You have no access left to use.', status: 409 }
-  // Before asking voxel: the linked account is not proven, so only who could unlock gets an answer.
-  if (!available) return none
 
   // Sandbox money is free, so it must not buy a real plugin (same rule as the coffee coupons).
   const real = env.PAYPAL_ENV === 'live' || env.SANDBOX_COUPONS === 'true'
+  const owns = () => ownsResource(env, fetcher, plugin.resourceId, voxelUserId)
   const at = now.toISOString()
+  // `unlocked_at` is only written once voxel has the buyer: until then the unlock is unfinished.
+  const done = () =>
+    env.DB.prepare('UPDATE payments SET unlocked_at = ? WHERE discord_id = ? AND resource_id = ? AND unlocked_at IS NULL')
+      .bind(at, discordId, plugin.resourceId)
+      .run()
+
+  if (pending.includes(plugin.resourceId)) {
+    // The access is already set aside, so a failure here just leaves it to be retried.
+    try {
+      if (real && !(await owns())) await addBuyer(env, fetcher, plugin.resourceId, voxelUserId)
+    } catch (error) {
+      console.error('unlock not finished', error)
+      return failed
+    }
+    await done()
+    return null
+  }
+
+  const none = { error: 'You have no access left to use.', status: 409 }
+  // Before asking voxel: the linked account is not proven, so only who could unlock gets an answer.
+  if (!available) return none
   try {
-    if (real && (await ownsResource(env, fetcher, plugin.resourceId, voxelUserId))) {
+    if (real && (await owns())) {
       // Bought it already: show it as unlocked in a row of its own, so no access is spent.
       await env.DB.prepare("INSERT INTO payments (subscription_id, paid_at, discord_id, resource_id, unlocked_at, emailed_at) VALUES ('owned', ?, ?, ?, ?, ?)")
         .bind(crypto.randomUUID(), discordId, plugin.resourceId, at, at)
@@ -64,10 +92,10 @@ export async function unlock(env: Env, fetcher: typeof fetch, discordId: string,
       return null
     }
     const claim = await env.DB.prepare(
-      `UPDATE payments SET resource_id = ?, unlocked_at = ?
+      `UPDATE payments SET resource_id = ?
        WHERE rowid = (SELECT rowid FROM payments WHERE discord_id = ? AND resource_id IS NULL AND voided_at IS NULL ORDER BY paid_at LIMIT 1)`,
     )
-      .bind(plugin.resourceId, at, discordId)
+      .bind(plugin.resourceId, discordId)
       .run()
     if (!claim.meta.changes) return none
   } catch (error) {
@@ -76,18 +104,19 @@ export async function unlock(env: Env, fetcher: typeof fetch, discordId: string,
     throw error
   }
 
-  if (!real) return null
   try {
-    await addBuyer(env, fetcher, plugin.resourceId, voxelUserId)
+    if (real) await addBuyer(env, fetcher, plugin.resourceId, voxelUserId)
   } catch (error) {
     // The answer can get lost after voxel did add the buyer: then the access is spent.
     // ponytail: if this check fails too, the access is released and the owner is told.
-    if (await ownsResource(env, fetcher, plugin.resourceId, voxelUserId).catch(() => false)) return null
-    await env.DB.prepare('UPDATE payments SET resource_id = NULL, unlocked_at = NULL WHERE discord_id = ? AND resource_id = ?')
-      .bind(discordId, plugin.resourceId)
-      .run()
-    await alert(env, 'Plugin unlock needs attention', `Could not add voxel.shop user ${voxelUserId} to ${plugin.name} (Discord ${discordId}): ${error}`)
-    return { error: 'voxel.shop did not answer. Your access was not used.', status: 502 }
+    if (!(await owns().catch(() => false))) {
+      await env.DB.prepare('UPDATE payments SET resource_id = NULL WHERE discord_id = ? AND resource_id = ? AND unlocked_at IS NULL')
+        .bind(discordId, plugin.resourceId)
+        .run()
+      await alert(env, 'Plugin unlock needs attention', `Could not add voxel.shop user ${voxelUserId} to ${plugin.name} (Discord ${discordId}): ${error}`)
+      return { error: 'voxel.shop did not answer. Your access was not used.', status: 502 }
+    }
   }
+  await done()
   return null
 }

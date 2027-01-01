@@ -6,6 +6,7 @@ export type SignedIn = {
   member: boolean
   available: number
   unlocked: number[]
+  pending: number[]
   account: { displayName: string; email: string; voxelUsername: string | null }
 }
 

@@ -173,4 +173,4 @@ main{max-width:860px;margin:auto;padding:24px 16px}
 .plugin{display:flex;flex-direction:column;align-items:center;gap:8px;padding:16px;border:2px solid #2a4c5c;border-radius:18px;background:var(--bg);text-align:center}
 .plugin img{border-radius:14px}.plugin h3{margin:0;font-size:20px}.plugin p{flex:1;margin:0;font-size:14px;color:var(--mut)}.plugin small{color:var(--mut);font-size:13px}
 .plugin .ok{justify-content:center;align-self:stretch}.plugin .go{margin:0}
-.plugin .go:disabled{opacity:.4;cursor:default}.panes>.status:empty{position:absolute}.sup>h1{margin:8px 0 0;font-size:clamp(30px,5vw,40px);overflow-wrap:anywhere}
+.plugin .go:disabled{opacity:.4;cursor:default}.panes>.status:empty,.block .status:empty{position:absolute;margin:0}.sup>h1{margin:8px 0 0;font-size:clamp(30px,5vw,40px);overflow-wrap:anywhere}

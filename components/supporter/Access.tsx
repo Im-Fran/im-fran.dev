@@ -5,7 +5,8 @@ import type { Act, SignedIn } from './types'
 function Card({ plugin, state, busy, act }: { plugin: Plugin; state: SignedIn; busy: string; act: Act }) {
   const { voxelUsername } = state.account
   const unlocked = state.unlocked.includes(plugin.resourceId)
-  const blocked = unlocked ? '' : !voxelUsername ? 'Link your voxel.shop account in Account.' : !state.available ? 'No access available.' : ''
+  const pending = state.pending.includes(plugin.resourceId)
+  const blocked = unlocked ? '' : !voxelUsername ? 'Link your voxel.shop account in Account.' : !state.available && !pending ? 'No access available.' : ''
   const why = `why-${plugin.resourceId}`
 
   return (
@@ -24,12 +25,12 @@ function Card({ plugin, state, busy, act }: { plugin: Plugin; state: SignedIn; b
           </Button>
           <ModalOverlay className="overlay" isDismissable>
             <Modal className="sheet">
-              <Dialog role="alertdialog">
+              <Dialog role="alertdialog" aria-describedby={`effect-${plugin.resourceId}`}>
                 {({ close }) => (
                   <>
                     <Heading slot="title">Unlock {plugin.name}?</Heading>
-                    <p>
-                      It will be added to the voxel.shop account <b>{voxelUsername}</b>. This uses one access and cannot be undone.
+                    <p id={`effect-${plugin.resourceId}`}>
+                      It will be added to the voxel.shop account <b>{voxelUsername}</b>. {pending ? 'Your access for it is already set aside.' : 'This uses one access and cannot be undone.'}
                     </p>
                     <div className="choices">
                       <Button className="x" autoFocus onPress={close}>
@@ -53,6 +54,7 @@ function Card({ plugin, state, busy, act }: { plugin: Plugin; state: SignedIn; b
         </DialogTrigger>
       )}
       {blocked && <small id={why}>{blocked}</small>}
+      {pending && !blocked && <small>The last unlock did not finish. Your access is set aside for it.</small>}
     </li>
   )
 }

@@ -21,15 +21,25 @@ type Props = {
   waiting: boolean
   processing: boolean
   onCheck: () => void
+  /** Where the latest notice or error came from, so a form can show its own next to its button. */
+  from: string
   status: ReactNode
 }
 
-export function Panel({ state, busy, act, waiting, processing, onCheck, status }: Props) {
+export function Panel({ state, busy, act, waiting, processing, onCheck, from, status }: Props) {
+  const here = (name: string) => (
+    <div className="status" aria-live="polite">
+      {from === name && status}
+    </div>
+  )
   const [wide, setWide] = useState(() => matchMedia(WIDE).matches)
   const [tab, setTab] = useState(() => {
     const hash = location.hash.slice(1)
     // Signing in drops the #: with something to unlock, that is most likely why they came.
-    return TABS.some(([id]) => id === hash) ? hash : state.available ? 'access' : 'account'
+    if (TABS.some(([id]) => id === hash)) return hash
+    // Back from PayPal, the confirmation is what they are waiting for.
+    if (waiting || location.search.includes('subscription_id')) return 'subscription'
+    return state.available ? 'access' : 'account'
   })
 
   useEffect(() => {
@@ -57,9 +67,11 @@ export function Panel({ state, busy, act, waiting, processing, onCheck, status }
         ))}
       </TabList>
       <div className="panes">
-        {status}
+        <div className="status" aria-live="polite">
+          {from !== 'account' && from !== 'voxel' && status}
+        </div>
         <TabPanel id="account" className="pane">
-          <Account state={state} busy={busy} act={act} />
+          <Account state={state} busy={busy} act={act} feedback={{ account: here('account'), voxel: here('voxel') }} />
         </TabPanel>
         <TabPanel id="subscription" className="pane">
           <Subscription state={state} busy={busy} act={act} waiting={waiting} processing={processing} onCheck={onCheck} />

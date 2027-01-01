@@ -45,6 +45,7 @@ export default function Page() {
   const [busy, setBusy] = useState('')
   const [returned, setReturned] = useState(false)
   const [notice, setNotice] = useState('')
+  const [from, setFrom] = useState('')
   const [unavailable, setUnavailable] = useState(false)
   const [rechecks, setRechecks] = useState(0)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -72,6 +73,7 @@ export default function Page() {
     async (pressed?: 'retry' | 'check', quiet = false) => {
       const mine = ++latest.current
       setNotice('')
+      setFrom('')
       // A background check leaves the buttons alone.
       if (!quiet) setBusy('load')
       try {
@@ -107,6 +109,7 @@ export default function Page() {
   async function act(name: Action, body?: Record<string, unknown>) {
     if (busy) return
     latest.current++
+    setFrom(name)
     setBusy(name)
     setError('')
     setNotice('')
@@ -169,11 +172,12 @@ export default function Page() {
           waiting={waiting}
           processing={processing}
           onCheck={check}
+          from={from}
           status={
-            <div className="status" aria-live="polite">
+            <>
               {notice && <p>{notice}</p>}
               {error && <p className="err">{error}</p>}
-            </div>
+            </>
           }
         />
         <p className="note">

@@ -145,6 +145,11 @@ export async function handle(request: Request, env: Env, fetcher: typeof fetch =
 }
 
 export default {
-  fetch: (request: Request, env: Env) => handle(request, env),
+  fetch: (request: Request, env: Env, ctx: { waitUntil(work: Promise<unknown>): void }) => {
+    const response = handle(request, env)
+    // Finish the work (a claimed access, an email being sent) even if the visitor leaves.
+    ctx.waitUntil(response)
+    return response
+  },
   scheduled: (_event: unknown, env: Env) => reconcile(env),
 }

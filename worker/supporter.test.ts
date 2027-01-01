@@ -331,6 +331,7 @@ test('sign-in round trip joins the server and sets a session', async () => {
     member: false,
     available: 0,
     unlocked: [],
+    pending: [],
     account: { displayName: 'Fran', email: '', voxelUsername: null },
   })
 })
@@ -789,4 +790,27 @@ test('an addBuyer whose answer is lost keeps the access spent if voxel added the
   }) as typeof fetch
   assert.equal(await unlock(s.env, lost, FRAN, 1478, NOW), null)
   assert.deepEqual([(await accessOf(s.env, FRAN)).available, (await accessOf(s.env, FRAN)).unlocked], [0, [1478]])
+})
+
+// What a Worker stopped between the claim and voxel's answer leaves behind.
+const interrupt = (s: ReturnType<typeof setup>) => s.sqlite.prepare('UPDATE payments SET resource_id = 1478').run()
+
+test('an interrupted unlock is not shown as unlocked and can be finished', async () => {
+  const s = await ready()
+  interrupt(s)
+  const before = (await s.call('GET', '/api/supporter', { who: FRAN })).data
+  assert.deepEqual([before.available, before.unlocked, before.pending], [0, [], [1478]])
+  const { data } = await post(s, 'unlock', { resourceId: 1478 })
+  assert.deepEqual([data.unlocked, data.pending, s.state.granted], [[1478], [], ['1478']])
+})
+
+test('finishing an unlock voxel already did adds no buyer, and a failure keeps it pending', async () => {
+  const s = await ready()
+  interrupt(s)
+  s.state.voxelDown = true
+  assert.equal((await post(s, 'unlock', { resourceId: 1478 })).status, 502)
+  assert.deepEqual((await accessOf(s.env, FRAN)).pending, [1478])
+  s.state.owned = true
+  assert.deepEqual((await post(s, 'unlock', { resourceId: 1478 })).data.unlocked, [1478])
+  assert.deepEqual(s.state.granted, [])
 })

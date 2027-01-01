@@ -45,6 +45,18 @@ curl -s "https://api.voxel.shop/v1/getUserId?username=TEST_USERNAME"
 read -s KEY && curl -s -X POST https://api.voxel.shop/v1/addBuyer --data-urlencode "api_key=$KEY" -d resource_id=1478 -d user_id=TEST_ID
 ```
 
+- [ ] **Step 1b: Record the answers nobody has documented** (status and body), and match `worker/voxel.ts` and the test fakes to them. Run the first two before `addBuyer` and the third after it:
+
+```bash
+curl -si "https://api.voxel.shop/v1/getUserId?username=no-such-user-zzz"
+```
+
+```bash
+read -s KEY && curl -si -X POST https://api.voxel.shop/v1/getResourceUserData --data-urlencode "api_key=$KEY" -d resource_id=1478 -d user_id=TEST_ID
+```
+
+The same `getResourceUserData` call again once the buyer is added. The code expects `success: true` with `resource.purchaseValid` for both an owner and a non-owner, and a 200 with `success: false` for an unknown name.
+
 - [ ] **Step 2: Confirm** the test account can download SuperAuth without paying, and note whether a sale or charge shows in the seller dashboard.
 
 Expected: `"success": true`, download available, no charge. Anything else: stop and revisit the spec.

@@ -1,4 +1,4 @@
-import type { FormEvent } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import { Button, FieldError, Form, Input, Label, Text, TextField } from 'react-aria-components'
 import type { Act, SignedIn } from './types'
 
@@ -7,7 +7,9 @@ const submit = (act: Act, name: 'account' | 'voxel') => (e: FormEvent<HTMLFormEl
   act(name, Object.fromEntries(new FormData(e.currentTarget)))
 }
 
-export function Account({ state, busy, act }: { state: SignedIn; busy: string; act: Act }) {
+type Props = { state: SignedIn; busy: string; act: Act; feedback: { account: ReactNode; voxel: ReactNode } }
+
+export function Account({ state, busy, act, feedback }: Props) {
   const { account, status, roleOk, user } = state
   const supporter = status === 'active' || status === 'cancelled'
 
@@ -38,7 +40,7 @@ export function Account({ state, busy, act }: { state: SignedIn; busy: string; a
 
       <section className="block">
         <h2>Your details</h2>
-        <Form key={`${account.displayName}\n${account.email}`} onSubmit={submit(act, 'account')}>
+        <Form onSubmit={submit(act, 'account')}>
           <TextField className="field" name="displayName" defaultValue={account.displayName} isRequired maxLength={40}>
             <Label>Name on this site</Label>
             <Input />
@@ -52,13 +54,14 @@ export function Account({ state, busy, act }: { state: SignedIn; busy: string; a
           <Button className="x" type="submit" isPending={busy === 'account'}>
             {busy === 'account' ? 'Saving…' : 'Save'}
           </Button>
+          {feedback.account}
         </Form>
       </section>
 
       <section className="block">
         <h2>voxel.shop</h2>
         <p>{account.voxelUsername ? `Plugins are added to ${account.voxelUsername}.` : 'Link your account to unlock plugins.'}</p>
-        <Form key={account.voxelUsername ?? ''} onSubmit={submit(act, 'voxel')}>
+        <Form onSubmit={submit(act, 'voxel')}>
           <TextField className="field" name="username" defaultValue={account.voxelUsername ?? ''} isRequired maxLength={50}>
             <Label>voxel.shop username</Label>
             <Input />
@@ -70,6 +73,7 @@ export function Account({ state, busy, act }: { state: SignedIn; busy: string; a
           <Button className="x" type="submit" isPending={busy === 'voxel'}>
             {busy === 'voxel' ? 'Linking…' : account.voxelUsername ? 'Change' : 'Link'}
           </Button>
+          {feedback.voxel}
         </Form>
       </section>
     </>
