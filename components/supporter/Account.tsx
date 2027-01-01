@@ -11,7 +11,7 @@ type Props = { state: SignedIn; busy: string; act: Act; feedback: { account: Rea
 
 export function Account({ state, busy, act, feedback }: Props) {
   const { account, status, roleOk, user } = state
-  const supporter = status === 'active' || status === 'cancelled'
+  const supporter = status === 'active' || status === 'cancelled' || status === 'gift'
 
   return (
     <>

@@ -17,3 +17,5 @@ NOTIFY_EMAIL=owner@example.com
 # PAYPAL_PLAN_ID=
 # PAYPAL_WEBHOOK_ID=
 # SESSION_SECRET=
+# Discord ID of who can use /admin
+# ADMIN_DISCORD_ID=

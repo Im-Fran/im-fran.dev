@@ -1,6 +1,6 @@
 # Diseño: panel de admin para otorgar suscripciones
 
-Fecha: 2027-01-01. Estado: pendiente de aprobación. Tamaño: cambio pequeño.
+Fecha: 2027-01-01. Estado: aprobado. Tamaño: cambio pequeño.
 Amplía [el panel de Supporter](2027-01-01-supporter-panel-design.md).
 
 ## Intención

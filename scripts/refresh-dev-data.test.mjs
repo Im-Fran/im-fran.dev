@@ -17,8 +17,9 @@ test('replaces dev with anonymized production rows', () => {
   prod.exec(`
     INSERT INTO donations VALUES ('ORDER-REAL', 'paid', 500, 'Jane Doe', 'call me', 7, 'COFFEE-REAL', 'x', 'jane@real.cl', 0, 'x', '2026-01-01');
     INSERT INTO donations VALUES ('ORDER-ANON', 'created', 100, '', '', NULL, NULL, NULL, NULL, 0, NULL, '2026-01-02');
-    INSERT INTO subscriptions VALUES ('I-REAL', '123456789012345678', 'ACTIVE', NULL, 1, NULL, NULL, NULL, 'x', 'x');
-    INSERT INTO subscriptions VALUES ('I-OLD', '123456789012345678', 'CANCELLED', NULL, 0, NULL, NULL, NULL, 'x', 'x');
+    INSERT INTO subscriptions VALUES ('I-REAL', '123456789012345678', 'ACTIVE', NULL, 1, NULL, NULL, NULL, 'x', 'x', NULL);
+    INSERT INTO subscriptions VALUES ('I-OLD', '123456789012345678', 'CANCELLED', NULL, 0, NULL, NULL, NULL, 'x', 'x', NULL);
+    INSERT INTO subscriptions VALUES ('M-REAL', '123456789012345678', 'GRANT', 'x', 0, NULL, NULL, NULL, 'x', 'x', 'Jane paid cash');
     INSERT INTO accounts VALUES ('123456789012345678', 'Jane', 'jane@real.cl', 567491, 'janevoxel');
     INSERT INTO payments VALUES ('I-REAL', '2026-01-01', '123456789012345678', 1478, 567491, NULL, NULL, NULL, NULL);
   `)
@@ -27,12 +28,12 @@ test('replaces dev with anonymized production rows', () => {
     INSERT INTO donations (order_id, amount_cents, name, message, created_at) VALUES ('DEV', 1, 'dev', '', 'x')`)
 
   const { sql, counts } = buildImport({ prod, dev })
-  for (const secret of ['ORDER-REAL', 'Jane', 'call me', 'COFFEE-REAL', 'real.cl', 'I-REAL', '123456789012345678', '567491', 'janevoxel']) {
+  for (const secret of ['ORDER-REAL', 'Jane', 'call me', 'COFFEE-REAL', 'real.cl', 'I-REAL', 'M-REAL', '123456789012345678', '567491', 'janevoxel']) {
     assert.ok(!sql.includes(secret), secret)
   }
   dev.exec(sql)
 
-  assert.deepEqual(counts, { donations: 2, subscriptions: 2, accounts: 1, payments: 1 })
+  assert.deepEqual(counts, { donations: 2, subscriptions: 3, accounts: 1, payments: 1 })
   const [payment] = dev.prepare('SELECT * FROM payments').all()
   assert.ok(dev.prepare('SELECT 1 FROM subscriptions WHERE id = ? AND discord_id = ?').get(payment.subscription_id, payment.discord_id))
   assert.equal(dev.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('only_in_dev', 'dev_view')").get().n, 0)
@@ -44,6 +45,7 @@ test('replaces dev with anonymized production rows', () => {
   assert.equal(new Set(subscriptions.map((s) => s.discord_id)).size, 1)
   assert.match(subscriptions[0].discord_id, /^9\d{17}$/)
   assert.ok(subscriptions.every((s) => s.has_role === 0))
+  assert.match(subscriptions.find((s) => s.status === 'GRANT').id, /^M-/)
 })
 
 test('works with an empty production and an empty dev', () => {

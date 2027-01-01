@@ -39,7 +39,8 @@ export const createRules = (secret = randomBytes(32)) => {
   const fake = (make) => (value) => (value === null || value === '' ? value : make(hash(value)))
 
   // Each function is shared by every table that holds that value, so the rows still match.
-  const subscriptionId = fake((h) => `I-${h.slice(0, 12).toUpperCase()}`)
+  // The prefix stays: `M-` marks a subscription given by hand, which is never looked up in PayPal.
+  const subscriptionId = (value) => fake((h) => `${String(value).startsWith('M-') ? 'M' : 'I'}-${h.slice(0, 12).toUpperCase()}`)(value)
   // Development shares the Discord server and role with production: a real id here would let
   // it give or take the role of a real person.
   const discordId = fake((h) => `9${String(BigInt(`0x${h.slice(0, 16)}`) % 10n ** 17n).padStart(17, '0')}`)
@@ -64,6 +65,7 @@ export const createRules = (secret = randomBytes(32)) => {
         id: subscriptionId,
         discord_id: discordId,
         has_role: () => 0,
+        note: fake(() => 'redacted'),
       },
     },
     accounts: {

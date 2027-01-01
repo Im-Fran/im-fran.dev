@@ -37,6 +37,7 @@ export default function Page() {
         <li>The email address of your PayPal account, which you can change to another contact address.</li>
         <li>The name you choose for this site.</li>
         <li>Your voxel.shop username and user ID, and the plugins you unlocked.</li>
+        <li>If your subscription is a gift or paid outside PayPal: your Discord ID, its dates, a short note and, if given, your email.</li>
       </ul>
       <p>
         Signing in with Discord shares your account ID and name, and lets the site add you to my server. Your Discord
