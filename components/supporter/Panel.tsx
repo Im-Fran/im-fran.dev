@@ -1,0 +1,73 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { Tab, TabList, TabPanel, Tabs } from 'react-aria-components'
+import { Access } from './Access'
+import { Account } from './Account'
+import { Subscription } from './Subscription'
+import type { Act, SignedIn } from './types'
+
+const TABS = [
+  ['account', 'Account'],
+  ['subscription', 'Subscription'],
+  ['access', 'Access'],
+] as const
+
+// Only rendered in the browser, once the state is in, so `window` is there.
+const WIDE = '(min-width: 700px)'
+
+type Props = {
+  state: SignedIn
+  busy: string
+  act: Act
+  waiting: boolean
+  processing: boolean
+  onCheck: () => void
+  status: ReactNode
+}
+
+export function Panel({ state, busy, act, waiting, processing, onCheck, status }: Props) {
+  const [wide, setWide] = useState(() => matchMedia(WIDE).matches)
+  const [tab, setTab] = useState(() => {
+    const hash = location.hash.slice(1)
+    // Signing in drops the #: with something to unlock, that is most likely why they came.
+    return TABS.some(([id]) => id === hash) ? hash : state.available ? 'access' : 'account'
+  })
+
+  useEffect(() => {
+    const query = matchMedia(WIDE)
+    const change = () => setWide(query.matches)
+    query.addEventListener('change', change)
+    return () => query.removeEventListener('change', change)
+  }, [])
+
+  return (
+    <Tabs
+      className="tabs"
+      orientation={wide ? 'vertical' : 'horizontal'}
+      selectedKey={tab}
+      onSelectionChange={(key) => {
+        setTab(String(key))
+        history.replaceState(null, '', `${location.pathname}${location.search}#${key}`)
+      }}
+    >
+      <TabList className="tablist" aria-label="Your subscription">
+        {TABS.map(([id, label]) => (
+          <Tab key={id} id={id} className="tab">
+            {label}
+          </Tab>
+        ))}
+      </TabList>
+      <div className="panes">
+        {status}
+        <TabPanel id="account" className="pane">
+          <Account state={state} busy={busy} act={act} />
+        </TabPanel>
+        <TabPanel id="subscription" className="pane">
+          <Subscription state={state} busy={busy} act={act} waiting={waiting} processing={processing} onCheck={onCheck} />
+        </TabPanel>
+        <TabPanel id="access" className="pane">
+          <Access state={state} busy={busy} act={act} />
+        </TabPanel>
+      </div>
+    </Tabs>
+  )
+}

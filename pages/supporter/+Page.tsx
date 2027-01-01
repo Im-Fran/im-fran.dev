@@ -1,21 +1,21 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Button, Dialog, DialogTrigger, Heading, Modal, ModalOverlay } from 'react-aria-components'
+import { Button } from 'react-aria-components'
 import avatar from '../../assets/images/avatar.png'
 import { DevBadge } from '../../components/DevBadge'
 import { Hash, Hexagon, Lock } from '../../components/icons'
+import { CancelDialog } from '../../components/supporter/CancelDialog'
+import { Panel } from '../../components/supporter/Panel'
+import { day, type Action, type SignedIn } from '../../components/supporter/types'
 import { SupporterEmblem } from '../../components/SupporterEmblem'
+import { SUPER_PLUGINS } from '../../shared/plugins'
 import { PRICE_LABEL } from '../../shared/supporter'
 import '../style.css'
 
-type State =
-  | { user: null }
-  | { user: { id: string; name: string }; status: 'none' | 'pending' | 'suspended' | 'active' | 'cancelled'; until: string | null; roleOk: boolean }
+type State = { user: null } | SignedIn
 
 const UNREACHABLE = 'We could not reach the server. Please try again.'
 // Back from PayPal, the payment can take a few seconds to show: look again this many times before asking.
 const RECHECKS = 5
-
-const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { dateStyle: 'long' })
 
 function Step({ n, title, text, done, current, children }: { n: number; title: string; text: string; done: boolean; current: boolean; children: ReactNode }) {
   return (
@@ -46,7 +46,6 @@ export default function Page() {
   const [returned, setReturned] = useState(false)
   const [notice, setNotice] = useState('')
   const [unavailable, setUnavailable] = useState(false)
-  const [asking, setAsking] = useState(false)
   const [rechecks, setRechecks] = useState(0)
   const heading = useRef<HTMLHeadingElement>(null)
   // Only the latest answer counts: a background check must not undo what was pressed while it was on its way.
@@ -57,8 +56,8 @@ export default function Page() {
     setError(e instanceof TypeError || e instanceof SyntaxError ? UNREACHABLE : (e as Error).message)
   }, [])
 
-  const request = useCallback(async (path: string, method = 'GET') => {
-    const res = await fetch(path, { method })
+  const request = useCallback(async (path: string, method = 'GET', body?: Record<string, unknown>) => {
+    const res = await fetch(path, { method, body: body && JSON.stringify(body) })
     const data = await res.json()
     if (res.ok) return data
     if (res.status === 401) {
@@ -105,21 +104,24 @@ export default function Page() {
     return () => removeEventListener('pageshow', reset)
   }, [load])
 
-  async function act(name: 'subscribe' | 'cancel' | 'logout' | 'recheck') {
+  async function act(name: Action, body?: Record<string, unknown>) {
     if (busy) return
     latest.current++
     setBusy(name)
     setError('')
     setNotice('')
     try {
-      const data = await request(name === 'logout' ? '/api/auth/logout' : `/api/supporter/${name}`, 'POST')
+      const data = await request(name === 'logout' ? '/api/auth/logout' : `/api/supporter/${name}`, 'POST', body)
       if (name === 'subscribe') return location.assign(data.url)
       setState(data)
       setReturned(false)
       if (name === 'cancel' && data.status === 'none') setNotice('Subscription cancelled.')
       if (name === 'recheck' && (data.status === 'active' || data.status === 'cancelled')) setNotice('Your Supporter role is on your Discord account.')
-      // The button that was pressed is gone, except "Re-Check Status": keep the focus on the page.
-      if (name !== 'recheck') heading.current?.focus()
+      if (name === 'account') setNotice('Saved.')
+      if (name === 'voxel') setNotice('voxel.shop account linked.')
+      if (name === 'unlock') setNotice(`${SUPER_PLUGINS.find((p) => p.resourceId === body?.resourceId)?.name} is now on your voxel.shop account.`)
+      // The button that was pressed is gone, except those that stay: keep the focus on the page.
+      if (name !== 'recheck' && name !== 'account' && name !== 'voxel') heading.current?.focus()
     } catch (e) {
       fail(e)
     }
@@ -145,6 +147,42 @@ export default function Page() {
   const open = supporter && Boolean(user?.roleOk)
   const channel = open ? <Hash /> : <Lock />
 
+  const check = () => {
+    setRechecks(RECHECKS) // asked by hand, so the button stays
+    void load('check')
+  }
+
+  if (user?.member) {
+    return (
+      <main className="sup">
+        <DevBadge />
+        <a className="back" href="/">
+          Back to home
+        </a>
+        <h1 ref={heading} tabIndex={-1}>
+          Hi, {user.account.displayName}
+        </h1>
+        <Panel
+          state={user}
+          busy={busy}
+          act={(name, body) => void act(name, body)}
+          waiting={waiting}
+          processing={processing}
+          onCheck={check}
+          status={
+            <div className="status" aria-live="polite">
+              {notice && <p>{notice}</p>}
+              {error && <p className="err">{error}</p>}
+            </div>
+          }
+        />
+        <p className="note">
+          See the <a href="/terms">Terms</a> and the <a href="/privacy">Privacy Policy</a>.
+        </p>
+      </main>
+    )
+  }
+
   return (
     <main className="sup">
       <DevBadge />
@@ -160,7 +198,10 @@ export default function Page() {
           <h1 ref={heading} tabIndex={-1}>
             {supporter ? 'You are a Supporter' : 'Become a Supporter'}
           </h1>
-          <p>{PRICE_LABEL} gets you the Supporter role and its private channels on my Discord server.</p>
+          <p>
+            {PRICE_LABEL} gets you one Super plugin, yours forever, for every month you pay, priority support while subscribed, and the Supporter role
+            and its private channels on my Discord server.
+          </p>
 
           <div className="status" aria-live="polite">
             {!state && !error && <p>Loading…</p>}
@@ -206,10 +247,7 @@ export default function Page() {
                   <Button
                     className="go"
                     isPending={busy === 'load'}
-                    onPress={() => {
-                      setRechecks(RECHECKS) // asked by hand, so the button stays
-                      void load('check')
-                    }}
+                    onPress={check}
                   >
                     {busy === 'load' ? 'Checking…' : 'Check again'}
                   </Button>
@@ -270,35 +308,7 @@ export default function Page() {
             </p>
           </div>
 
-          {(user?.status === 'active' || user?.status === 'pending') && (
-            <DialogTrigger isOpen={asking} onOpenChange={setAsking}>
-              <Button className="x" isPending={busy === 'cancel'} isDisabled={Boolean(busy) && busy !== 'cancel'}>
-                {busy === 'cancel' ? 'Cancelling…' : 'Cancel subscription'}
-              </Button>
-              <ModalOverlay className="overlay" isDismissable>
-                <Modal className="sheet">
-                  <Dialog role="alertdialog" aria-describedby="cancel-effect">
-                    <Heading slot="title">Cancel your subscription?</Heading>
-                    <p id="cancel-effect">{user.until ? `You keep the role until ${day(user.until)}.` : 'No payment has been confirmed, so you will not get the role.'}</p>
-                    <div className="choices">
-                      <Button className="x" autoFocus onPress={() => setAsking(false)}>
-                        Keep it
-                      </Button>
-                      <Button
-                        className="x danger"
-                        onPress={() => {
-                          setAsking(false)
-                          void act('cancel')
-                        }}
-                      >
-                        Cancel subscription
-                      </Button>
-                    </div>
-                  </Dialog>
-                </Modal>
-              </ModalOverlay>
-            </DialogTrigger>
-          )}
+          {(user?.status === 'active' || user?.status === 'pending') && <CancelDialog until={user.until} busy={busy} onConfirm={() => void act('cancel')} />}
           {user && (
             <div className="me">
               <p>Signed in as {user.user.name}.</p>
