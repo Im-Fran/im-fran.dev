@@ -33,6 +33,7 @@ function setup() {
     welcomeDown: false,
     broken: '',
     owned: false,
+    sales: {} as Record<string, { create_time: string }>,
     voxelDown: false,
     granted: [] as string[],
     signature: 'SUCCESS',
@@ -109,6 +110,8 @@ function setup() {
       state.created = JSON.parse(String(init?.body))
       return json({ id: 'I-NEW', links: [{ rel: 'approve', href: 'https://paypal.test/approve' }] }, 201)
     }
+    const sale = state.sales[url.split('/v1/payments/sale/')[1]]
+    if (sale) return json(sale)
     if (url.endsWith('/v1/payments/sale/SALE1')) return json({ billing_agreement_id: 'I-1' })
     if (url.includes('/v1/payments/refund/')) return json(state.refund)
     if (url.includes('/v1/payments/sale/')) return json({}, 404)
@@ -715,4 +718,34 @@ test('only Super plugins, only with voxel linked, and sandbox never adds buyers'
   await post(s, 'voxel', { username: 'fran' })
   assert.equal((await post(s, 'unlock', { resourceId: 1478 })).status, 200)
   assert.deepEqual(s.state.granted, [])
+})
+
+test('each refund voids the access of the charge it refunds, also on redelivery', async () => {
+  const s = setup()
+  s.add('I-1')
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  s.add('I-1', 'ACTIVE', '2027-02-05T00:00:00Z')
+  await sync(s.env, s.fetcher, 'I-1', at('2027-02-06T00:00:00Z'))
+  s.state.sales = { JAN: { create_time: '2027-01-05T00:00:03Z' }, FEB: { create_time: '2027-02-04T23:59:58Z' } }
+  const refund = (sale_id: string) => s.hook('PAYMENT.SALE.REFUNDED', { sale_id, billing_agreement_id: 'I-1' })
+  const voided = () => payments(s).map((p) => Boolean(p.voided_at))
+
+  await refund('JAN')
+  assert.deepEqual(voided(), [true, false])
+  await refund('JAN')
+  assert.deepEqual(voided(), [true, false])
+  await refund('FEB')
+  assert.deepEqual(voided(), [true, true])
+})
+
+test('a refund landing while a charge is recorded still voids it', async () => {
+  const s = setup()
+  s.add('I-1')
+  const { prepare } = s.env.DB
+  s.env.DB.prepare = (sql) => {
+    if (sql.startsWith('INSERT OR IGNORE INTO payments')) s.sqlite.prepare("UPDATE subscriptions SET revoked_at = 'now'").run()
+    return prepare(sql)
+  }
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  assert.equal(payments(s)[0].voided_at, 'now')
 })

@@ -135,8 +135,11 @@ export async function sync(env: Env, fetcher: typeof fetch, id: string, now = ne
   }
   const paidAt = sub.billing_info?.last_payment?.time
   if (paidAt) {
-    await env.DB.prepare('INSERT OR IGNORE INTO payments (subscription_id, paid_at, discord_id, voided_at) VALUES (?, ?, ?, ?)')
-      .bind(id, paidAt, row.discord_id, row.revoked_at)
+    // revoked_at is read inside the insert: a refund can land at any moment.
+    await env.DB.prepare(
+      'INSERT OR IGNORE INTO payments (subscription_id, paid_at, discord_id, voided_at) VALUES (?1, ?2, ?3, (SELECT revoked_at FROM subscriptions WHERE id = ?1))',
+    )
+      .bind(id, paidAt, row.discord_id)
       .run()
   }
   if (row.status === 'ACTIVE') await cancelIfSecond(env, fetcher, row)
@@ -145,19 +148,26 @@ export async function sync(env: Env, fetcher: typeof fetch, id: string, now = ne
   return find(env, id)
 }
 
+// The access of the refunded charge, or of the latest one if PayPal does not say which. A plugin
+// already unlocked with it stays. Picks the same row every time, so a repeated notice does no harm.
+const voidAccess = (env: Env, id: string, chargedAt: string | undefined, now: Date) =>
+  env.DB.prepare(
+    `UPDATE payments SET voided_at = ?1 WHERE resource_id IS NULL AND voided_at IS NULL AND subscription_id = ?2
+     AND paid_at = (SELECT paid_at FROM payments WHERE subscription_id = ?2
+       AND (?3 IS NULL OR abs(julianday(paid_at) - julianday(?3)) < 2)
+       ORDER BY abs(julianday(paid_at) - julianday(?3)), paid_at DESC LIMIT 1)`,
+  )
+    .bind(now.toISOString(), id, chargedAt ?? null)
+    .run()
+
 /** Refund or chargeback: the paid period is void. */
-export async function revoke(env: Env, fetcher: typeof fetch, id: string, now = new Date()) {
+export async function revoke(env: Env, fetcher: typeof fetch, id: string, now = new Date(), chargedAt?: string) {
   const mark = () =>
     env.DB.prepare('UPDATE subscriptions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').bind(now.toISOString(), id).run()
   if (!(await find(env, id)) && !(await sync(env, fetcher, id, now))) return
-  if ((await mark()).meta.changes) {
-    // The refunded charge gives nothing; a plugin already unlocked with it stays.
-    await env.DB.prepare(
-      `UPDATE payments SET voided_at = ?1 WHERE subscription_id = ?2 AND resource_id IS NULL
-       AND paid_at = (SELECT MAX(paid_at) FROM payments WHERE subscription_id = ?2)`,
-    )
-      .bind(now.toISOString(), id)
-      .run()
+  const first = (await mark()).meta.changes
+  await voidAccess(env, id, chargedAt, now)
+  if (first) {
     const { discord_id } = (await find(env, id))!
     await alert(env, 'Supporter refund or chargeback', `${id} (Discord ${discord_id}) was refunded or charged back. It loses its role and is cancelled.`)
     await applyRole(env, fetcher, id, discord_id, now)
@@ -367,24 +377,31 @@ async function webhook(env: Env, fetcher: typeof fetch, request: Request) {
   const refunded = type === 'PAYMENT.SALE.REFUNDED' || type === 'PAYMENT.SALE.REVERSED'
   let id = type.startsWith('BILLING.SUBSCRIPTION.') ? resource.id : resource.billing_agreement_id
 
-  // Refunds and reversals do not always say which subscription: go through the sale.
-  if (refunded && !id) {
+  // Refunds and reversals do not always say which subscription, and never when the refunded charge
+  // was made: go through the sale.
+  let chargedAt: string | undefined
+  if (refunded) {
+    type Sale = { sale_id?: string; billing_agreement_id?: string; create_time?: string }
     const read = async (path: string) => {
       const res = await call(path, 'GET')
-      if (res.status === 404) return {} as { sale_id?: string; billing_agreement_id?: string }
+      if (res.status === 404) return {} as Sale
       if (!res.ok) throw new Error(`PayPal ${path}: ${res.status}`)
-      return (await res.json()) as { sale_id?: string; billing_agreement_id?: string }
+      return (await res.json()) as Sale
     }
     let sale = resource.sale_id
     if (!sale && type === 'PAYMENT.SALE.REFUNDED') sale = (await read(`/v1/payments/refund/${encodeURIComponent(resource.id ?? '')}`)).sale_id
     else sale ??= resource.id
-    if (sale) id = (await read(`/v1/payments/sale/${encodeURIComponent(sale)}`)).billing_agreement_id
+    if (sale) {
+      const charge = await read(`/v1/payments/sale/${encodeURIComponent(sale)}`)
+      id ??= charge.billing_agreement_id
+      chargedAt = charge.create_time
+    }
     if (!id) {
       await alert(env, 'Unmatched PayPal refund', `${type} ${resource.id} could not be matched to a subscription. Check it in PayPal and remove the role by hand if needed.`)
     }
   }
   if (id) {
-    if (refunded) await revoke(env, fetcher, id)
+    if (refunded) await revoke(env, fetcher, id, new Date(), chargedAt)
     else await sync(env, fetcher, id)
   }
   return reply({ ok: true })
