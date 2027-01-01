@@ -73,6 +73,10 @@ function setup() {
     const url = String(input)
     const method = init?.method ?? 'GET'
     if (url.endsWith('/v1/oauth2/token')) return json({ access_token: 't' })
+    if (url.startsWith('https://api.voxel.shop/v1/getUserId?')) {
+      const found = new URL(url).searchParams.get('username') === 'fran'
+      return json({ response: found ? { success: true, user: { id: 42, username: 'Fran' } } : { success: false } })
+    }
     const found = url.match(/\/v1\/billing\/subscriptions\/([^/]+)(\/cancel)?$/)
     if (found) {
       const [, id, cancel] = found
@@ -305,7 +309,16 @@ test('sign-in round trip joins the server and sets a session', async () => {
   assert.match(session, /HttpOnly; Secure; SameSite=Lax/)
   assert.deepEqual(s.state.discord, [`PUT /guilds/guild/members/${FRAN}`])
   const me = await s.call('GET', '/api/supporter', { headers: { cookie: session.split(';')[0] } })
-  assert.deepEqual(me.data, { user: { id: FRAN, name: 'Fran' }, status: 'none', until: null, roleOk: true })
+  assert.deepEqual(me.data, {
+    user: { id: FRAN, name: 'Fran' },
+    status: 'none',
+    until: null,
+    roleOk: true,
+    member: false,
+    available: 0,
+    unlocked: [],
+    account: { displayName: 'Fran', email: '', voxelUsername: null },
+  })
 })
 
 test('a wrong or missing state sets no session', async () => {
@@ -612,4 +625,31 @@ test('a refund voids the unused access of the latest charge only', async () => {
   await revoke(s.env, s.fetcher, 'I-1', at('2027-02-07T00:00:00Z'))
   assert.deepEqual(payments(s).map((p) => Boolean(p.voided_at)), [false, true])
   assert.equal((await accessOf(s.env, FRAN)).available, 1)
+})
+
+const post = (s: ReturnType<typeof setup>, path: string, body: unknown) =>
+  s.call('POST', `/api/supporter/${path}`, { who: FRAN, body: JSON.stringify(body) })
+
+test('account details are validated and saved', async () => {
+  const s = setup()
+  for (const bad of [{ displayName: '', email: 'a@b.co' }, { displayName: 'x'.repeat(41), email: 'a@b.co' }, { displayName: 'Fran', email: 'nope' }, null]) {
+    assert.equal((await post(s, 'account', bad)).status, 400)
+  }
+  const { data } = await post(s, 'account', { displayName: ' Fran ', email: 'a@b.co' })
+  assert.deepEqual(data.account, { displayName: 'Fran', email: 'a@b.co', voxelUsername: null })
+})
+
+test('linking voxel stores the resolved user, and an unknown username saves nothing', async () => {
+  const s = setup()
+  const missing = await post(s, 'voxel', { username: 'nobody' })
+  assert.deepEqual([missing.status, missing.data.error], [404, 'We could not find that voxel.shop username.'])
+  assert.equal((await post(s, 'voxel', { username: '  ' })).status, 400)
+  const { data } = await post(s, 'voxel', { username: 'fran' })
+  assert.equal(data.account.voxelUsername, 'Fran')
+})
+
+test('account routes need a session and the same origin', async () => {
+  const s = setup()
+  assert.equal((await s.call('POST', '/api/supporter/account')).status, 401)
+  assert.equal((await s.call('POST', '/api/supporter/voxel', { who: FRAN, origin: 'https://evil.test' })).status, 403)
 })

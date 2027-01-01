@@ -1,5 +1,6 @@
 import { entitles, paidUntil } from '../shared/supporter.ts'
-import { sendPending } from './access.ts'
+import { accessOf, sendPending } from './access.ts'
+import { accountOf, linkVoxel, saveAccount } from './account.ts'
 import { authorizeUrl, exchangeCode, joinGuild, sendWelcome, setRole } from './discord.ts'
 import { alert } from './email.ts'
 import type { Env } from './env.ts'
@@ -234,8 +235,11 @@ async function view(env: Env, user: User) {
   const rows = all.filter((r) => entitles(r, now))
   const active = rows.find((r) => r.status === 'ACTIVE')
   const row = active ?? rows.sort((a, b) => (b.paid_until ?? '').localeCompare(a.paid_until ?? ''))[0]
+  const account = await accountOf(env, user.id)
   return {
     user,
+    ...(await accessOf(env, user.id)),
+    account: { displayName: account.displayName ?? user.name, email: account.email ?? '', voxelUsername: account.voxelUsername },
     status: active
       ? 'active'
       : row
@@ -415,6 +419,11 @@ export async function route(request: Request, env: Env, fetcher: typeof fetch): 
   }
   if (name === 'POST /api/supporter/subscribe') return user ? subscribe(env, fetcher, user, origin) : reply({ error: 'Sign in first.' }, 401)
   if (name === 'POST /api/supporter/cancel') return user ? cancel(env, fetcher, user) : reply({ error: 'Sign in first.' }, 401)
+  if (name === 'POST /api/supporter/account' || name === 'POST /api/supporter/voxel') {
+    if (!user) return reply({ error: 'Sign in first.' }, 401)
+    const failed = pathname.endsWith('/voxel') ? await linkVoxel(request, env, fetcher, user) : await saveAccount(request, env, user)
+    return failed ? reply({ error: failed.error }, failed.status) : reply(await view(env, user))
+  }
   if (name === 'POST /api/supporter/recheck') return user ? recheck(env, fetcher, user) : reply({ error: 'Sign in first.' }, 401)
   return null
 }
