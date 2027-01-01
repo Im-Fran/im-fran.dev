@@ -65,6 +65,10 @@ export default function Page() {
       </ul>
       <p>If a plugin has no public repository, you can contact me on Discord (coming soon).</p>
       <p>
+        Subscribed Supporters get priority support in the Supporter channels of my Discord server, with no guaranteed
+        response time.
+      </p>
+      <p>
         Include the plugin version, server software and Minecraft version, the steps to reproduce the problem and
         the relevant logs. Issues are public: remove passwords, keys, IP addresses and personal data first. Do not
         report security vulnerabilities in a public issue; use the repository’s private vulnerability reporting if
@@ -92,14 +96,22 @@ export default function Page() {
           US$8.99 per month, paid through PayPal. It renews automatically every month until you cancel.
         </li>
         <li>
-          It gives your Discord account the Supporter role and its private channels on my Discord server. What those
-          channels hold may change, and Discord’s own terms also apply.
+          It gives your Discord account the Supporter role and its private channels on my Discord server, with priority
+          support while subscribed. What those channels hold may change, and Discord’s own terms also apply.
+        </li>
+        <li>
+          Each monthly payment gives you one access to unlock a plugin whose name starts with “Super”, on your voxel.shop
+          account. An unlocked plugin is yours for good, also after you cancel. Unused accesses are kept when you cancel,
+          including for plugins published later. An access has no cash value, and unlocking cannot be undone.
         </li>
         <li>
           Cancel at any time on the <a href="/supporter">Supporter page</a> or in PayPal. You keep the role until the
           end of the period already paid.
         </li>
-        <li>Payments are not refunded, except where the law requires it. A refund or chargeback removes the role.</li>
+        <li>
+          Payments are not refunded, except where the law requires it. A refund or chargeback removes the role, priority
+          support and that payment’s access if it was not used. Plugins already unlocked stay yours.
+        </li>
         <li>The role can be removed, and the subscription cancelled, for breaking the server’s rules.</li>
       </ul>
 

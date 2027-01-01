@@ -33,18 +33,22 @@ export default function Page() {
       <h2>3. What this website stores when you subscribe</h2>
       <ul>
         <li>Your Discord account ID.</li>
-        <li>The PayPal subscription ID, its status and the dates.</li>
+        <li>The PayPal subscription ID, its status, and the date of each payment.</li>
+        <li>The email address of your PayPal account, which you can change to another contact address.</li>
+        <li>The name you choose for this site.</li>
+        <li>Your voxel.shop username and user ID, and the plugins you unlocked.</li>
       </ul>
       <p>
-        Signing in with Discord shares your account ID and name, and lets the site add you to my server. Your email is
-        not requested. Nothing about subscribers is shown on this site; the welcome message and the role are visible on
-        the Discord server.
+        Signing in with Discord shares your account ID and name, and lets the site add you to my server. Your Discord
+        email is not requested. Nothing about subscribers is shown to others on this site; the welcome message and the
+        role are visible on the Discord server.
       </p>
 
       <h2>4. What it is used for</h2>
       <p>
         To confirm the payment, create your coupon, send the thank-you email, show your message and solve problems
-        with your order, and to give or remove the Supporter role. Your data is not sold or used for advertising.
+        with your order, to give or remove the Supporter role, to email you about each access to a plugin and to add the
+        plugins you unlock to your voxel.shop account. Your data is not sold or used for advertising.
       </p>
 
       <h2>5. Services involved</h2>
@@ -52,7 +56,11 @@ export default function Page() {
         <li>PayPal processes the payment.</li>
         <li>Discord signs you in, holds the role and shows the welcome message.</li>
         <li>Cloudflare hosts the site and database, sends the email, keeps server logs and may collect visit statistics.</li>
-        <li>voxel.shop creates the coupon. It receives the code, discount and plugin, not your personal data.</li>
+        <li>
+          voxel.shop creates the coupon, receiving the code, discount and plugin. For Supporters it also receives your
+          voxel.shop username or user ID to find your account and add the plugins you unlock, and it serves the plugin
+          icons.
+        </li>
         <li>Google Fonts serves the fonts, so Google receives your IP address when a page loads.</li>
       </ul>
       <p>These providers may process data outside your country, under their own privacy policies.</p>
