@@ -49,8 +49,8 @@ No hay pausa ni suspensión voluntaria.
   `getUserId` da su ID, que se guarda. No demuestra que la cuenta sea suya: solo puede gastar
   sus propios accesos, y por eso se muestra el usuario antes de desbloquear. Se puede cambiar;
   lo ya desbloqueado se queda en la cuenta anterior.
-- **Ya lo tiene:** se busca con `listBuyers` (permiso «list resources & buyers»). La tarjeta de
-  un miembro lo muestra como suyo, sin botón.
+- **Ya lo tiene:** se busca con `listBuyers` (permiso «list resources & buyers»). La tarjeta lo
+  muestra como suyo, sin botón, solo a quien tiene un acceso libre.
 - **Desbloquear:** si la cuenta ya tiene el plugin, se marca como desbloqueado sin gastar el
   acceso. Si no, se reserva el acceso en D1 y se llama a `addBuyer`;
   si falla, se libera y se te avisa.

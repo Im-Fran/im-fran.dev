@@ -255,8 +255,8 @@ async function view(env: Env, fetcher: typeof fetch, user: User) {
   const row = active ?? rows.sort((a, b) => (b.paid_until ?? '').localeCompare(a.paid_until ?? ''))[0]
   const account = await accountOf(env, user.id)
   const access = await accessOf(env, user.id)
-  // Only for who has paid: the linked account is not proven to be theirs.
-  const owned = access.member && account.voxelUserId ? await ownedOn(env, fetcher, account.voxelUserId, [...access.unlocked, ...access.pending]) : []
+  // Only for who can still unlock: the linked account is not proven to be theirs.
+  const owned = access.available && account.voxelUserId ? await ownedOn(env, fetcher, account.voxelUserId, [...access.unlocked, ...access.pending]) : []
   return {
     user,
     ...access,

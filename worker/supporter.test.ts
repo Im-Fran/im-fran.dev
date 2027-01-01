@@ -876,3 +876,10 @@ test('all pages of one buyer lookup share a single deadline', async () => {
   await ownsResource(s.env, spy, 1478, 42)
   assert.deepEqual([signals.length, new Set(signals).size], [3, 1])
 })
+
+test('a member with no access left is not looked up', async () => {
+  const s = await ready()
+  await post(s, 'unlock', { resourceId: 1478 })
+  s.state.owned = true
+  assert.deepEqual((await s.call('GET', '/api/supporter', { who: FRAN })).data.owned, [])
+})
