@@ -20,7 +20,7 @@ test('replaces dev with anonymized production rows', () => {
     INSERT INTO subscriptions VALUES ('I-REAL', '123456789012345678', 'ACTIVE', NULL, 1, NULL, NULL, NULL, 'x', 'x');
     INSERT INTO subscriptions VALUES ('I-OLD', '123456789012345678', 'CANCELLED', NULL, 0, NULL, NULL, NULL, 'x', 'x');
     INSERT INTO accounts VALUES ('123456789012345678', 'Jane', 'jane@real.cl', 567491, 'janevoxel');
-    INSERT INTO payments VALUES ('I-REAL', '2026-01-01', '123456789012345678', NULL, NULL, NULL, NULL);
+    INSERT INTO payments VALUES ('I-REAL', '2026-01-01', '123456789012345678', 1478, 567491, NULL, NULL, NULL);
   `)
   const dev = database()
   dev.exec(`CREATE TABLE only_in_dev (a); CREATE VIEW dev_view AS SELECT a FROM only_in_dev;

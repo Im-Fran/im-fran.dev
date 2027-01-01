@@ -30,7 +30,13 @@ function Card({ plugin, state, busy, act }: { plugin: Plugin; state: SignedIn; b
                   <>
                     <Heading slot="title">Unlock {plugin.name}?</Heading>
                     <p id={`effect-${plugin.resourceId}`}>
-                      It will be added to the voxel.shop account <b>{voxelUsername}</b>. {pending ? 'Your access for it is already set aside.' : 'This uses one access and cannot be undone.'}
+                      {pending ? (
+                        'Your access is already set aside. It will be added to the voxel.shop account you started with.'
+                      ) : (
+                        <>
+                          It will be added to the voxel.shop account <b>{voxelUsername}</b>. This uses one access and cannot be undone.
+                        </>
+                      )}
                     </p>
                     <div className="choices">
                       <Button className="x" autoFocus onPress={close}>

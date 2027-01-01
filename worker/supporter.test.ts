@@ -36,6 +36,7 @@ function setup() {
     sales: {} as Record<string, { create_time: string }>,
     voxelDown: false,
     granted: [] as string[],
+    buyers: [] as string[],
     signature: 'SUCCESS',
     verifyBody: '',
     memberGone: false,
@@ -83,6 +84,7 @@ function setup() {
     if (url === 'https://api.voxel.shop/v1/addBuyer') {
       if (state.voxelDown) return json({ response: { success: false } })
       state.granted.push((init!.body as URLSearchParams).get('resource_id')!)
+      state.buyers.push((init!.body as URLSearchParams).get('user_id')!)
       return json({ response: { success: true } })
     }
     if (url.startsWith('https://api.voxel.shop/v1/getUserId?')) {
@@ -793,7 +795,7 @@ test('an addBuyer whose answer is lost keeps the access spent if voxel added the
 })
 
 // What a Worker stopped between the claim and voxel's answer leaves behind.
-const interrupt = (s: ReturnType<typeof setup>) => s.sqlite.prepare('UPDATE payments SET resource_id = 1478').run()
+const interrupt = (s: ReturnType<typeof setup>) => s.sqlite.prepare('UPDATE payments SET resource_id = 1478, voxel_user_id = 42').run()
 
 test('an interrupted unlock is not shown as unlocked and can be finished', async () => {
   const s = await ready()
@@ -813,4 +815,12 @@ test('finishing an unlock voxel already did adds no buyer, and a failure keeps i
   s.state.owned = true
   assert.deepEqual((await post(s, 'unlock', { resourceId: 1478 })).data.unlocked, [1478])
   assert.deepEqual(s.state.granted, [])
+})
+
+test('an unfinished unlock goes to the voxel account it was started with', async () => {
+  const s = await ready()
+  interrupt(s)
+  s.sqlite.prepare('UPDATE accounts SET voxel_user_id = 99').run()
+  await post(s, 'unlock', { resourceId: 1478 })
+  assert.deepEqual(s.state.buyers, ['42'])
 })

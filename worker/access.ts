@@ -60,7 +60,7 @@ export async function unlock(env: Env, fetcher: typeof fetch, discordId: string,
 
   // Sandbox money is free, so it must not buy a real plugin (same rule as the coffee coupons).
   const real = env.PAYPAL_ENV === 'live' || env.SANDBOX_COUPONS === 'true'
-  const owns = () => ownsResource(env, fetcher, plugin.resourceId, voxelUserId)
+  const owns = (userId = voxelUserId) => ownsResource(env, fetcher, plugin.resourceId, userId)
   const at = now.toISOString()
   // `unlocked_at` is only written once voxel has the buyer: until then the unlock is unfinished.
   const done = () =>
@@ -70,8 +70,12 @@ export async function unlock(env: Env, fetcher: typeof fetch, discordId: string,
 
   if (pending.includes(plugin.resourceId)) {
     // The access is already set aside, so a failure here just leaves it to be retried.
+    // Only for the account it was started with, so one access never reaches two accounts.
+    const claimed = await env.DB.prepare('SELECT voxel_user_id FROM payments WHERE discord_id = ? AND resource_id = ?')
+      .bind(discordId, plugin.resourceId)
+      .first<{ voxel_user_id: number }>()
     try {
-      if (real && !(await owns())) await addBuyer(env, fetcher, plugin.resourceId, voxelUserId)
+      if (real && !(await owns(claimed!.voxel_user_id))) await addBuyer(env, fetcher, plugin.resourceId, claimed!.voxel_user_id)
     } catch (error) {
       console.error('unlock not finished', error)
       return failed
@@ -92,10 +96,10 @@ export async function unlock(env: Env, fetcher: typeof fetch, discordId: string,
       return null
     }
     const claim = await env.DB.prepare(
-      `UPDATE payments SET resource_id = ?
+      `UPDATE payments SET resource_id = ?, voxel_user_id = ?
        WHERE rowid = (SELECT rowid FROM payments WHERE discord_id = ? AND resource_id IS NULL AND voided_at IS NULL ORDER BY paid_at LIMIT 1)`,
     )
-      .bind(plugin.resourceId, discordId)
+      .bind(plugin.resourceId, voxelUserId, discordId)
       .run()
     if (!claim.meta.changes) return none
   } catch (error) {

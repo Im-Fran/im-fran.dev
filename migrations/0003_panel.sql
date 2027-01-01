@@ -12,6 +12,8 @@ CREATE TABLE payments (
   paid_at TEXT NOT NULL,
   discord_id TEXT NOT NULL,
   resource_id INTEGER,
+  -- The voxel.shop account the unlock is for, kept even if another one is linked later.
+  voxel_user_id INTEGER,
   unlocked_at TEXT,
   voided_at TEXT,
   emailed_at TEXT,

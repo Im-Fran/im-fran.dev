@@ -59,7 +59,8 @@ No hay pausa ni suspensión voluntaria.
 
 - `accounts`: `discord_id` (PK), `display_name`, `email`, `voxel_user_id`, `voxel_username`.
 - `payments`: `subscription_id` y `paid_at` (PK), `discord_id`, `resource_id` (el plugin
-  canjeado, vacío si está libre), `unlocked_at`, `voided_at`, `emailed_at`.
+  canjeado, vacío si está libre), `voxel_user_id` (la cuenta para la que se canjeó), `unlocked_at`
+  (vacío mientras Voxel no lo confirme), `voided_at`, `emailed_at`.
   Único por `(discord_id, resource_id)`.
 
 Un acceso disponible es una fila sin `resource_id` ni `voided_at`.
