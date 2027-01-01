@@ -498,3 +498,24 @@ test('a webhook without the signature headers costs no PayPal call', async () =>
   assert.equal((await s.call('POST', '/api/paypal/webhook', { origin: null, body: '{}' })).status, 400)
   assert.equal(s.state.verifyBody, '')
 })
+
+test('re-check puts a lost role back, only for who is paid up', async () => {
+  const s = setup()
+  const press = () => s.call('POST', '/api/supporter/recheck', { who: FRAN })
+
+  await press()
+  assert.deepEqual(s.roles(), [])
+
+  s.add('I-1', 'ACTIVE', recent())
+  await sync(s.env, s.fetcher, 'I-1')
+  s.state.discord.length = 0 // from here on the role was removed by hand
+  const res = await press()
+  assert.equal(res.data.status, 'active')
+  assert.ok(s.roles().includes('PUT'))
+  assert.equal(s.welcomes(), 0)
+
+  s.state.memberGone = true
+  const gone = await press()
+  assert.equal(gone.status, 409)
+  assert.match(gone.data.error, /sign in again/)
+})

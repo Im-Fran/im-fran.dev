@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button, Dialog, DialogTrigger, Heading, Modal, ModalOverlay } from 'react-aria-components'
 import { DevBadge } from '../../components/DevBadge'
 import { Hash, Hexagon, Lock } from '../../components/icons'
+import { SupporterEmblem } from '../../components/SupporterEmblem'
 import { PRICE_LABEL } from '../../shared/supporter'
 import '../style.css'
 
@@ -103,7 +104,7 @@ export default function Page() {
     return () => removeEventListener('pageshow', reset)
   }, [load])
 
-  async function act(name: 'subscribe' | 'cancel' | 'logout') {
+  async function act(name: 'subscribe' | 'cancel' | 'logout' | 'recheck') {
     if (busy) return
     latest.current++
     setBusy(name)
@@ -115,8 +116,9 @@ export default function Page() {
       setState(data)
       setReturned(false)
       if (name === 'cancel' && data.status === 'none') setNotice('Subscription cancelled.')
-      // The button that was pressed is gone: keep the focus on the page.
-      heading.current?.focus()
+      if (name === 'recheck' && (data.status === 'active' || data.status === 'cancelled')) setNotice('Your Supporter role is on your Discord account.')
+      // The button that was pressed is gone, except "Re-Check Status": keep the focus on the page.
+      if (name !== 'recheck') heading.current?.focus()
     } catch (e) {
       fail(e)
     }
@@ -149,29 +151,13 @@ export default function Page() {
         Back to home
       </a>
       <div className="server">
-        <div className="rail">
-          <div className="srv">
-            <div className="hw">
-              <Hexagon fill="#0f232d" stroke="#35d0ba" width={22} />
-              <img className="av" src="/avatar.png" width={614} height={640} alt="" />
-            </div>
-            <b>Im-Fran’s server</b>
-          </div>
-          <p id="channels">Supporters only</p>
-          <ul aria-labelledby="channels">
-            {['supporters-lounge', 'private channels'].map((name) => (
-              <li key={name}>
-                {channel}
-                <span>{name}</span>
-                <span className="sr">{open ? ' (open to you)' : ' (locked)'}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <header className="crest">
+          <SupporterEmblem />
+        </header>
 
         <section className="stage">
           <h1 ref={heading} tabIndex={-1}>
-            {supporter ? 'You are a Supporter' : 'Unlock these channels'}
+            {supporter ? 'You are a Supporter' : 'Become a Supporter'}
           </h1>
           <p>{PRICE_LABEL} gets you the Supporter role and its private channels on my Discord server.</p>
 
@@ -234,20 +220,42 @@ export default function Page() {
                 )}
               </Step>
               <Step n={3} title="Get the role" text="The supporter channels open for you." done={open} current={supporter && !open}>
-                {open ? (
-                  <a className="go" href="/discord">
-                    Open Discord
-                  </a>
+                {supporter ? (
+                  <div className="actions">
+                    {open ? (
+                      <a className="go" href="/discord">
+                        Open Discord
+                      </a>
+                    ) : (
+                      later('Role delayed')
+                    )}
+                    <Button className="x" isPending={busy === 'recheck'} isDisabled={Boolean(busy) && busy !== 'recheck'} onPress={() => void act('recheck')}>
+                      {busy === 'recheck' ? 'Checking…' : 'Re-Check Status'}
+                    </Button>
+                  </div>
                 ) : processing ? (
                   pendingNote('Processing…')
                 ) : loading ? (
                   pendingNote('Loading…')
                 ) : (
-                  later(supporter ? 'Role delayed' : 'After step 2')
+                  later('After step 2')
                 )}
               </Step>
             </ol>
           )}
+
+          <div className="perks">
+            <p id="channels">Supporters only</p>
+            <ul aria-labelledby="channels">
+              {['supporters-lounge', 'private channels'].map((name) => (
+                <li key={name}>
+                  {channel}
+                  <span>{name}</span>
+                  <span className="sr">{open ? ' (open to you)' : ' (locked)'}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
 
           <div className="msg">
             <div className="hw">
