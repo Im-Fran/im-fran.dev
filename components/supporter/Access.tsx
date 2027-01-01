@@ -5,8 +5,9 @@ import type { Act, SignedIn } from './types'
 function Card({ plugin, state, busy, act }: { plugin: Plugin; state: SignedIn; busy: string; act: Act }) {
   const { voxelUsername } = state.account
   const unlocked = state.unlocked.includes(plugin.resourceId)
+  const owned = !unlocked && state.owned.includes(plugin.resourceId)
   const pending = state.pending.includes(plugin.resourceId)
-  const blocked = unlocked ? '' : !voxelUsername ? 'Link your voxel.shop account in Account.' : !state.available && !pending ? 'No access available.' : ''
+  const blocked = unlocked || owned ? '' : !voxelUsername ? 'Link your voxel.shop account in Account.' : !state.available && !pending ? 'No access available.' : ''
   const why = `why-${plugin.resourceId}`
 
   return (
@@ -14,9 +15,9 @@ function Card({ plugin, state, busy, act }: { plugin: Plugin; state: SignedIn; b
       <img src={plugin.icon} width={64} height={64} alt="" />
       <h3>{plugin.name}</h3>
       <p>{plugin.tagline}</p>
-      {unlocked ? (
+      {unlocked || owned ? (
         <a className="ok" href={`https://voxel.shop/resource/${plugin.resourceId}`}>
-          Unlocked<span className="sr"> — open {plugin.name} on voxel.shop</span>
+          {owned ? 'Already yours' : 'Unlocked'}<span className="sr"> — open {plugin.name} on voxel.shop</span>
         </a>
       ) : (
         <DialogTrigger>

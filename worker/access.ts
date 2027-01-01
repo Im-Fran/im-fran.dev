@@ -133,3 +133,18 @@ export async function unlock(env: Env, fetcher: typeof fetch, discordId: string,
   await done()
   return null
 }
+
+/** The Super plugins the linked account already has on voxel.shop, among those not unlocked here. */
+export async function ownedOn(env: Env, fetcher: typeof fetch, voxelUserId: number, skip: number[]) {
+  const owned = await Promise.all(
+    SUPER_PLUGINS.filter((p) => !skip.includes(p.resourceId)).map(async ({ resourceId }) => {
+      try {
+        return (await ownsResource(env, fetcher, resourceId, voxelUserId)) ? resourceId : null
+      } catch (error) {
+        console.error('owned plugins not checked', error)
+        return null
+      }
+    }),
+  )
+  return owned.filter((id) => id !== null)
+}

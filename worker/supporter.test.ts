@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import { accessOf, unlock } from './access.ts'
 import type { Env } from './env.ts'
 import { handle } from './index.ts'
+import { ownsResource } from './voxel.ts'
 import { signSession } from './session.ts'
 import { reconcile, revoke, sync } from './supporter.ts'
 
@@ -33,6 +34,8 @@ function setup() {
     welcomeDown: false,
     broken: '',
     owned: false,
+    otherBuyers: 0,
+    listDown: false,
     sales: {} as Record<string, { create_time: string }>,
     voxelDown: false,
     granted: [] as string[],
@@ -78,8 +81,13 @@ function setup() {
     const url = String(input)
     const method = init?.method ?? 'GET'
     if (url.endsWith('/v1/oauth2/token')) return json({ access_token: 't' })
-    if (url === 'https://api.voxel.shop/v1/getResourceUserData') {
-      return json({ response: { success: true, resource: { purchaseValid: state.owned } } })
+    if (url === 'https://api.voxel.shop/v1/listBuyers') {
+      if (state.listDown) return json({ response: { success: false } })
+      // Pages of one buyer; `fran` (42) comes after the others, when they own it.
+      const all = [...Array.from({ length: state.otherBuyers }, (_, i) => 1000 + i), ...(state.owned ? [42] : [])]
+      const start = Number((init!.body as URLSearchParams).get('start'))
+      const buyers = all.slice(start, start + 1).map((userID) => ({ userID, valid: true }))
+      return json({ response: { success: true, buyers, more: start + 1 < all.length, next_start: start + 1 } })
     }
     if (url === 'https://api.voxel.shop/v1/addBuyer') {
       if (state.voxelDown) return json({ response: { success: false } })
@@ -334,6 +342,7 @@ test('sign-in round trip joins the server and sets a session', async () => {
     available: 0,
     unlocked: [],
     pending: [],
+    owned: [],
     account: { displayName: 'Fran', email: '', voxelUsername: null },
   })
 })
@@ -835,4 +844,42 @@ test('a second request cannot work on an unlock that is still running', async ()
   }) as typeof fetch
   assert.equal(await unlock(s.env, slow, FRAN, 1478, NOW), null)
   assert.deepEqual([second?.status, s.state.buyers, (await accessOf(s.env, FRAN)).unlocked], [409, ['42'], [1478]])
+})
+
+test('a member sees which plugins their voxel account already has, on any page of buyers', async () => {
+  const s = await ready()
+  s.state.otherBuyers = 3
+  s.state.owned = true
+  const { data } = await s.call('GET', '/api/supporter', { who: FRAN })
+  assert.deepEqual([data.owned, data.unlocked, data.available], [[1478, 1645], [], 1])
+})
+
+test('the page still loads when voxel cannot list buyers, and non-members are not looked up', async () => {
+  const s = await ready()
+  s.state.listDown = true
+  const member = await s.call('GET', '/api/supporter', { who: FRAN })
+  assert.deepEqual([member.status, member.data.owned], [200, []])
+  const other = setup()
+  other.state.owned = true
+  await post(other, 'voxel', { username: 'fran' })
+  assert.deepEqual((await other.call('GET', '/api/supporter', { who: FRAN })).data.owned, [])
+})
+
+test('all pages of one buyer lookup share a single deadline', async () => {
+  const s = setup()
+  s.state.otherBuyers = 3
+  const signals: unknown[] = []
+  const spy = (async (input: any, init?: RequestInit) => {
+    signals.push(init?.signal)
+    return s.fetcher(input, init)
+  }) as typeof fetch
+  await ownsResource(s.env, spy, 1478, 42)
+  assert.deepEqual([signals.length, new Set(signals).size], [3, 1])
+})
+
+test('a member with no access left is not looked up', async () => {
+  const s = await ready()
+  await post(s, 'unlock', { resourceId: 1478 })
+  s.state.owned = true
+  assert.deepEqual((await s.call('GET', '/api/supporter', { who: FRAN })).data.owned, [])
 })

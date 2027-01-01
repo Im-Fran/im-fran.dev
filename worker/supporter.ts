@@ -1,5 +1,5 @@
 import { entitles, paidUntil } from '../shared/supporter.ts'
-import { accessOf, sendPending, unlock } from './access.ts'
+import { accessOf, ownedOn, sendPending, unlock } from './access.ts'
 import { accountOf, linkVoxel, saveAccount } from './account.ts'
 import { authorizeUrl, exchangeCode, joinGuild, sendWelcome, setRole } from './discord.ts'
 import { alert } from './email.ts'
@@ -247,16 +247,20 @@ async function callback(env: Env, fetcher: typeof fetch, request: Request, origi
   return redirect(`${origin}/supporter`, setCookie('session', session, SESSION_SECONDS), setCookie('state', '', 0))
 }
 
-async function view(env: Env, user: User) {
+async function view(env: Env, fetcher: typeof fetch, user: User) {
   const now = new Date()
   const all = await rowsOf(env, user.id)
   const rows = all.filter((r) => entitles(r, now))
   const active = rows.find((r) => r.status === 'ACTIVE')
   const row = active ?? rows.sort((a, b) => (b.paid_until ?? '').localeCompare(a.paid_until ?? ''))[0]
   const account = await accountOf(env, user.id)
+  const access = await accessOf(env, user.id)
+  // Only for who can still unlock: the linked account is not proven to be theirs.
+  const owned = access.available && account.voxelUserId ? await ownedOn(env, fetcher, account.voxelUserId, [...access.unlocked, ...access.pending]) : []
   return {
     user,
-    ...(await accessOf(env, user.id)),
+    ...access,
+    owned,
     account: { displayName: account.displayName ?? user.name, email: account.email ?? '', voxelUsername: account.voxelUsername },
     status: active
       ? 'active'
@@ -326,7 +330,7 @@ async function cancel(env: Env, fetcher: typeof fetch, user: User) {
     await cancelSubscription(env, fetcher, r.id)
     await sync(env, fetcher, r.id)
   }
-  return reply(await view(env, user))
+  return reply(await view(env, fetcher, user))
 }
 
 // The role can be lost in Discord (left the server, removed by hand): ask PayPal again and put it back.
@@ -346,7 +350,7 @@ async function recheck(env: Env, fetcher: typeof fetch, user: User) {
     }
     await settle(env, fetcher, rows[0].id, user.id, rows, now)
   }
-  return reply(await view(env, user))
+  return reply(await view(env, fetcher, user))
 }
 
 type Event = { event_type?: string; resource?: { id?: string; billing_agreement_id?: string; sale_id?: string } }
@@ -440,20 +444,20 @@ export async function route(request: Request, env: Env, fetcher: typeof fetch): 
   if (name === 'GET /api/supporter') {
     if (!user) return reply({ user: null })
     await refresh(env, fetcher, user, searchParams.get('subscription_id'), false)
-    return reply(await view(env, user))
+    return reply(await view(env, fetcher, user))
   }
   if (name === 'POST /api/supporter/subscribe') return user ? subscribe(env, fetcher, user, origin) : reply({ error: 'Sign in first.' }, 401)
   if (name === 'POST /api/supporter/cancel') return user ? cancel(env, fetcher, user) : reply({ error: 'Sign in first.' }, 401)
   if (name === 'POST /api/supporter/account' || name === 'POST /api/supporter/voxel') {
     if (!user) return reply({ error: 'Sign in first.' }, 401)
     const failed = pathname.endsWith('/voxel') ? await linkVoxel(request, env, fetcher, user) : await saveAccount(request, env, user)
-    return failed ? reply({ error: failed.error }, failed.status) : reply(await view(env, user))
+    return failed ? reply({ error: failed.error }, failed.status) : reply(await view(env, fetcher, user))
   }
   if (name === 'POST /api/supporter/unlock') {
     if (!user) return reply({ error: 'Sign in first.' }, 401)
     const body = (await request.json().catch(() => null)) as { resourceId?: unknown } | null
     const failed = await unlock(env, fetcher, user.id, body?.resourceId, new Date())
-    return failed ? reply({ error: failed.error }, failed.status) : reply(await view(env, user))
+    return failed ? reply({ error: failed.error }, failed.status) : reply(await view(env, fetcher, user))
   }
   if (name === 'POST /api/supporter/recheck') return user ? recheck(env, fetcher, user) : reply({ error: 'Sign in first.' }, 401)
   return null
