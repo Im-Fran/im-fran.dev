@@ -11,11 +11,11 @@ type Answer = {
 }
 
 // A POST that carries the API key. Never include the request in an error.
-async function call(env: Env, fetcher: typeof fetch, action: string, fields: Record<string, string>) {
+async function call(env: Env, fetcher: typeof fetch, action: string, fields: Record<string, string>, signal = AbortSignal.timeout(20_000)) {
   const res = await fetcher(`https://api.voxel.shop/v1/${action}`, {
     method: 'POST',
     body: new URLSearchParams({ api_key: env.VOXEL_API_KEY, ...fields }),
-    signal: AbortSignal.timeout(20_000),
+    signal,
   })
   const data = (await res.json()) as { response?: Answer }
   if (!yes(data.response?.success)) throw new Error(`voxel.shop ${action} failed: ${res.status}`)
@@ -29,9 +29,11 @@ const MAX_PAGES = 50
 /** Looks the person up among the buyers. Needs the key's "list resources & buyers" permission. */
 export async function ownsResource(env: Env, fetcher: typeof fetch, resourceId: number, userId: number) {
   let start = '0'
+  // For all pages together: an unlock must finish well within its 2-minute claim.
+  const deadline = AbortSignal.timeout(20_000)
   // ponytail: reads the list page by page on every check; keep a copy in D1 if a plugin sells thousands.
   for (let page = 0; page < MAX_PAGES; page++) {
-    const { buyers, more, next_start } = await call(env, fetcher, 'listBuyers', { resource_id: String(resourceId), start })
+    const { buyers, more, next_start } = await call(env, fetcher, 'listBuyers', { resource_id: String(resourceId), start }, deadline)
     if (buyers?.some((b) => Number(b.userID) === userId && yes(b.valid))) return true
     if (!yes(more)) return false
     start = String(next_start)

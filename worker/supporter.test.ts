@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import { accessOf, unlock } from './access.ts'
 import type { Env } from './env.ts'
 import { handle } from './index.ts'
+import { ownsResource } from './voxel.ts'
 import { signSession } from './session.ts'
 import { reconcile, revoke, sync } from './supporter.ts'
 
@@ -862,4 +863,16 @@ test('the page still loads when voxel cannot list buyers, and non-members are no
   other.state.owned = true
   await post(other, 'voxel', { username: 'fran' })
   assert.deepEqual((await other.call('GET', '/api/supporter', { who: FRAN })).data.owned, [])
+})
+
+test('all pages of one buyer lookup share a single deadline', async () => {
+  const s = setup()
+  s.state.otherBuyers = 3
+  const signals: unknown[] = []
+  const spy = (async (input: any, init?: RequestInit) => {
+    signals.push(init?.signal)
+    return s.fetcher(input, init)
+  }) as typeof fetch
+  await ownsResource(s.env, spy, 1478, 42)
+  assert.deepEqual([signals.length, new Set(signals).size], [3, 1])
 })
