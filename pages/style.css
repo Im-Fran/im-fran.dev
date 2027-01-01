@@ -174,3 +174,6 @@ main{max-width:860px;margin:auto;padding:24px 16px}
 .plugin img{border-radius:14px}.plugin h3{margin:0;font-size:20px}.plugin p{flex:1;margin:0;font-size:14px;color:var(--mut)}.plugin small{color:var(--mut);font-size:13px}
 .plugin .ok{justify-content:center;align-self:stretch}.plugin .go{margin:0}
 .plugin .go:disabled{opacity:.4;cursor:default}.panes>.status:empty,.block .status:empty{position:absolute;margin:0}.sup>h1{margin:8px 0 0;font-size:clamp(30px,5vw,40px);overflow-wrap:anywhere}
+.summary .crest{margin:-20px -20px 0;border-radius:16px 16px 0 0}.summary h2{text-align:center}
+.summary dl{margin:0;display:grid;gap:12px}.summary dt{font-weight:700}.summary dd{margin:0;color:var(--mut)}
+@media (max-width:480px){.tabs[data-orientation=horizontal] .tablist{display:grid;grid-template-columns:1fr 1fr}}

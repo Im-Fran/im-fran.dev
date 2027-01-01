@@ -3,9 +3,11 @@ import { Tab, TabList, TabPanel, Tabs } from 'react-aria-components'
 import { Access } from './Access'
 import { Account } from './Account'
 import { Subscription } from './Subscription'
+import { Summary } from './Summary'
 import type { Act, SignedIn } from './types'
 
 const TABS = [
+  ['summary', 'Summary'],
   ['account', 'Account'],
   ['subscription', 'Subscription'],
   ['access', 'Access'],
@@ -39,7 +41,7 @@ export function Panel({ state, busy, act, waiting, processing, onCheck, from, st
     if (TABS.some(([id]) => id === hash)) return hash
     // Back from PayPal, the confirmation is what they are waiting for.
     if (waiting || location.search.includes('subscription_id')) return 'subscription'
-    return state.available ? 'access' : 'account'
+    return 'summary'
   })
 
   useEffect(() => {
@@ -70,6 +72,9 @@ export function Panel({ state, busy, act, waiting, processing, onCheck, from, st
         <div className="status" aria-live="polite">
           {from !== 'account' && from !== 'voxel' && status}
         </div>
+        <TabPanel id="summary" className="pane">
+          <Summary state={state} />
+        </TabPanel>
         <TabPanel id="account" className="pane">
           <Account state={state} busy={busy} act={act} feedback={{ account: here('account'), voxel: here('voxel') }} />
         </TabPanel>
