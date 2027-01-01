@@ -43,7 +43,8 @@ pnpm wrangler secret put VOXEL_API_KEY --env production
 ```
 
 `VOXEL_API_KEY` needs the «Add & Edit Buyers» permission: Supporters unlock plugins with it
-(`addBuyer`). Development only adds real buyers (or coupons) with `SANDBOX_COUPONS=true`.
+(`addBuyer`). It also needs «List resources & buyers», to see who already has a plugin
+(`listBuyers`). Development only adds real buyers (or coupons) with `SANDBOX_COUPONS=true`.
 Before the first production release with plugin accesses, check by hand that a buyer added
 through the API gets the plugin without being charged (see
 `docs/superpowers/plans/2027-01-01-supporter-panel.md`, Task 1).

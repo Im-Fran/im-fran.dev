@@ -1,5 +1,15 @@
 import type { Env } from './env.ts'
 
+// voxel.shop sends most values as strings.
+const yes = (value: unknown) => String(value) === 'true' || String(value) === '1'
+
+type Answer = {
+  success?: unknown
+  buyers?: { userID: unknown; valid: unknown }[]
+  more?: unknown
+  next_start?: unknown
+}
+
 // A POST that carries the API key. Never include the request in an error.
 async function call(env: Env, fetcher: typeof fetch, action: string, fields: Record<string, string>) {
   const res = await fetcher(`https://api.voxel.shop/v1/${action}`, {
@@ -7,16 +17,27 @@ async function call(env: Env, fetcher: typeof fetch, action: string, fields: Rec
     body: new URLSearchParams({ api_key: env.VOXEL_API_KEY, ...fields }),
     signal: AbortSignal.timeout(20_000),
   })
-  const data = (await res.json()) as { response?: { success?: boolean | string; resource?: { purchaseValid?: boolean | string } } }
-  if (String(data.response?.success) !== 'true') throw new Error(`voxel.shop ${action} failed: ${res.status}`)
+  const data = (await res.json()) as { response?: Answer }
+  if (!yes(data.response?.success)) throw new Error(`voxel.shop ${action} failed: ${res.status}`)
   return data.response!
 }
 
 const buyer = (resourceId: number, userId: number) => ({ resource_id: String(resourceId), user_id: String(userId) })
 
+const MAX_PAGES = 50
+
+/** Looks the person up among the buyers. Needs the key's "list resources & buyers" permission. */
 export async function ownsResource(env: Env, fetcher: typeof fetch, resourceId: number, userId: number) {
-  const { resource } = await call(env, fetcher, 'getResourceUserData', buyer(resourceId, userId))
-  return String(resource?.purchaseValid) === 'true' || String(resource?.purchaseValid) === '1'
+  let start = '0'
+  // ponytail: reads the list page by page on every check; keep a copy in D1 if a plugin sells thousands.
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const { buyers, more, next_start } = await call(env, fetcher, 'listBuyers', { resource_id: String(resourceId), start })
+    if (buyers?.some((b) => Number(b.userID) === userId && yes(b.valid))) return true
+    if (!yes(more)) return false
+    start = String(next_start)
+  }
+  // Not having looked at everyone is not the same as not finding them.
+  throw new Error(`voxel.shop listBuyers: more than ${MAX_PAGES} pages for ${resourceId}`)
 }
 
 export async function addBuyer(env: Env, fetcher: typeof fetch, resourceId: number, userId: number) {
