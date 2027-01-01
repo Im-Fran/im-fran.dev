@@ -541,3 +541,19 @@ for (const [name, grant] of [
     assert.equal(s.row('I-1').has_role, 0)
   })
 }
+
+test('a paid period that ends during a re-check grant is still recorded, so the cron takes the role back', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW })
+  const s = setup()
+  s.add('I-1', 'CANCELLED', '2027-01-05T00:00:00Z')
+  await sync(s.env, s.fetcher, 'I-1')
+  // The first grant is the re-check's own sync; the period ends during the second, the one it sends itself.
+  s.state.beforeGrant = async () => {
+    s.state.beforeGrant = async () => t.mock.timers.setTime(at('2027-02-05T00:00:01Z').getTime())
+  }
+  t.mock.timers.setTime(at('2027-02-04T23:59:59Z').getTime())
+  await s.call('POST', '/api/supporter/recheck', { who: FRAN })
+  assert.equal(s.row('I-1').has_role, 1)
+  await reconcile(s.env, s.fetcher)
+  assert.equal(s.roles().at(-1), 'DELETE')
+})

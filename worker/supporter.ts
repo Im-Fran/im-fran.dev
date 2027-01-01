@@ -286,9 +286,11 @@ async function cancel(env: Env, fetcher: typeof fetch, user: User) {
 // The role can be lost in Discord (left the server, removed by hand): ask PayPal again and put it back.
 // ponytail: no cooldown; only paid-up accounts get past the first line. Add one if it is abused.
 async function recheck(env: Env, fetcher: typeof fetch, user: User) {
-  const paidUp = async () => (await rowsOf(env, user.id)).filter((r) => entitles(r, new Date()))
-  for (const r of await paidUp()) await sync(env, fetcher, r.id)
-  const rows = await paidUp()
+  const paidUp = async (now: Date) => (await rowsOf(env, user.id)).filter((r) => entitles(r, now))
+  for (const r of await paidUp(new Date())) await sync(env, fetcher, r.id)
+  // One clock reading to grant and to record it: a period ending in between must stay on record for the cron.
+  const now = new Date()
+  const rows = await paidUp(now)
   if (rows.length) {
     try {
       await setRole(env, fetcher, user.id, true)
@@ -296,7 +298,7 @@ async function recheck(env: Env, fetcher: typeof fetch, user: User) {
       if (!String(error).includes('10007')) throw error
       return reply({ error: 'You are not in my Discord server. Sign out and sign in again to rejoin.' }, 409)
     }
-    await settle(env, fetcher, rows[0].id, user.id, rows, new Date())
+    await settle(env, fetcher, rows[0].id, user.id, rows, now)
   }
   return reply(await view(env, user))
 }
