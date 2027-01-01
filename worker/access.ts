@@ -69,6 +69,14 @@ export async function unlock(env: Env, fetcher: typeof fetch, discordId: string,
       .run()
 
   if (pending.includes(plugin.resourceId)) {
+    // Only one request at a time. A claim this old was cut short: voxel calls time out long before.
+    const stale = new Date(now.getTime() - 2 * 60_000).toISOString()
+    const lease = await env.DB.prepare(
+      'UPDATE payments SET claimed_at = ? WHERE discord_id = ? AND resource_id = ? AND unlocked_at IS NULL AND (claimed_at IS NULL OR claimed_at < ?)',
+    )
+      .bind(at, discordId, plugin.resourceId, stale)
+      .run()
+    if (!lease.meta.changes) return { error: `${plugin.name} is still being unlocked. Try again in a couple of minutes.`, status: 409 }
     // The access is already set aside, so a failure here just leaves it to be retried.
     // Only for the account it was started with, so one access never reaches two accounts.
     const claimed = await env.DB.prepare('SELECT voxel_user_id FROM payments WHERE discord_id = ? AND resource_id = ?')
@@ -78,6 +86,7 @@ export async function unlock(env: Env, fetcher: typeof fetch, discordId: string,
       if (real && !(await owns(claimed!.voxel_user_id))) await addBuyer(env, fetcher, plugin.resourceId, claimed!.voxel_user_id)
     } catch (error) {
       console.error('unlock not finished', error)
+      await env.DB.prepare('UPDATE payments SET claimed_at = NULL WHERE discord_id = ? AND resource_id = ?').bind(discordId, plugin.resourceId).run()
       return failed
     }
     await done()
@@ -96,10 +105,10 @@ export async function unlock(env: Env, fetcher: typeof fetch, discordId: string,
       return null
     }
     const claim = await env.DB.prepare(
-      `UPDATE payments SET resource_id = ?, voxel_user_id = ?
+      `UPDATE payments SET resource_id = ?, voxel_user_id = ?, claimed_at = ?
        WHERE rowid = (SELECT rowid FROM payments WHERE discord_id = ? AND resource_id IS NULL AND voided_at IS NULL ORDER BY paid_at LIMIT 1)`,
     )
-      .bind(plugin.resourceId, voxelUserId, discordId)
+      .bind(plugin.resourceId, voxelUserId, at, discordId)
       .run()
     if (!claim.meta.changes) return none
   } catch (error) {

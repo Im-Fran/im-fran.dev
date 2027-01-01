@@ -77,7 +77,7 @@ export const createRules = (secret = randomBytes(32)) => {
       },
     },
     payments: {
-      keep: ['paid_at', 'resource_id', 'unlocked_at', 'voided_at', 'emailed_at'],
+      keep: ['paid_at', 'resource_id', 'claimed_at', 'unlocked_at', 'voided_at', 'emailed_at'],
       columns: { subscription_id: subscriptionId, discord_id: discordId, voxel_user_id: voxelUserId },
     },
   }

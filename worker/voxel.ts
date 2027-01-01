@@ -5,6 +5,7 @@ async function call(env: Env, fetcher: typeof fetch, action: string, fields: Rec
   const res = await fetcher(`https://api.voxel.shop/v1/${action}`, {
     method: 'POST',
     body: new URLSearchParams({ api_key: env.VOXEL_API_KEY, ...fields }),
+    signal: AbortSignal.timeout(20_000),
   })
   const data = (await res.json()) as { response?: { success?: boolean | string; resource?: { purchaseValid?: boolean | string } } }
   if (String(data.response?.success) !== 'true') throw new Error(`voxel.shop ${action} failed: ${res.status}`)

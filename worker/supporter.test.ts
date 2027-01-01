@@ -824,3 +824,15 @@ test('an unfinished unlock goes to the voxel account it was started with', async
   await post(s, 'unlock', { resourceId: 1478 })
   assert.deepEqual(s.state.buyers, ['42'])
 })
+
+test('a second request cannot work on an unlock that is still running', async () => {
+  const s = await ready()
+  let second: Awaited<ReturnType<typeof unlock>> | undefined
+  const slow = (async (input: any, init?: RequestInit) => {
+    if (!String(input).endsWith('/v1/addBuyer')) return s.fetcher(input, init)
+    second ??= await unlock(s.env, s.fetcher, FRAN, 1478, NOW)
+    return s.fetcher(input, init)
+  }) as typeof fetch
+  assert.equal(await unlock(s.env, slow, FRAN, 1478, NOW), null)
+  assert.deepEqual([second?.status, s.state.buyers, (await accessOf(s.env, FRAN)).unlocked], [409, ['42'], [1478]])
+})
