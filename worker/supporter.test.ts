@@ -36,6 +36,7 @@ function setup() {
     refund: {} as Record<string, unknown>,
     created: undefined as any,
     authorized: '',
+    beforeGrant: undefined as undefined | (() => Promise<unknown>),
   }
   const env: Env = {
     DB: {
@@ -100,6 +101,11 @@ function setup() {
       if (path.includes('/roles/') && state.memberGone) return json({ code: 10007 }, 404)
       if (path.includes('/roles/') && state.roleDown) return json({ code: 50013 }, 403)
       if (path.includes('/messages') && state.welcomeDown) return json({ code: 50001 }, 403)
+      const hook = method === 'PUT' && path.includes('/roles/') ? state.beforeGrant : undefined
+      if (hook) {
+        state.beforeGrant = undefined
+        await hook()
+      }
       state.discord.push(`${method} ${path}`)
       return new Response(null, { status: 204 })
     }
@@ -519,3 +525,19 @@ test('re-check puts a lost role back, only for who is paid up', async () => {
   assert.equal(gone.status, 409)
   assert.match(gone.data.error, /sign in again/)
 })
+
+// The refund lands first in Discord and the grant already on its way lands after it.
+for (const [name, grant] of [
+  ['sync', (s: ReturnType<typeof setup>) => sync(s.env, s.fetcher, 'I-1')],
+  ['re-check', (s: ReturnType<typeof setup>) => s.call('POST', '/api/supporter/recheck', { who: FRAN })],
+] as const) {
+  test(`a refund during a ${name} role grant still removes the role`, async () => {
+    const s = setup()
+    s.add('I-1', 'ACTIVE', recent())
+    await sync(s.env, s.fetcher, 'I-1')
+    s.state.beforeGrant = () => revoke(s.env, s.fetcher, 'I-1')
+    await grant(s)
+    assert.equal(s.roles().at(-1), 'DELETE')
+    assert.equal(s.row('I-1').has_role, 0)
+  })
+}
