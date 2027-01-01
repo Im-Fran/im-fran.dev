@@ -275,6 +275,24 @@ async function cancel(env: Env, fetcher: typeof fetch, user: User) {
   return reply(await view(env, user))
 }
 
+// The role can be lost in Discord (left the server, removed by hand): ask PayPal again and put it back.
+// ponytail: no cooldown; only paid-up accounts get past the first line. Add one if it is abused.
+async function recheck(env: Env, fetcher: typeof fetch, user: User) {
+  const paidUp = async () => (await rowsOf(env, user.id)).filter((r) => entitles(r, new Date()))
+  for (const r of await paidUp()) await sync(env, fetcher, r.id)
+  const rows = await paidUp()
+  if (rows.length) {
+    try {
+      await setRole(env, fetcher, user.id, true)
+    } catch (error) {
+      if (!String(error).includes('10007')) throw error
+      return reply({ error: 'You are not in my Discord server. Sign out and sign in again to rejoin.' }, 409)
+    }
+    for (const r of rows) await env.DB.prepare('UPDATE subscriptions SET has_role = 1 WHERE id = ?').bind(r.id).run()
+  }
+  return reply(await view(env, user))
+}
+
 type Event = { event_type?: string; resource?: { id?: string; billing_agreement_id?: string; sale_id?: string } }
 
 async function webhook(env: Env, fetcher: typeof fetch, request: Request) {
@@ -363,5 +381,6 @@ export async function route(request: Request, env: Env, fetcher: typeof fetch): 
   }
   if (name === 'POST /api/supporter/subscribe') return user ? subscribe(env, fetcher, user, origin) : reply({ error: 'Sign in first.' }, 401)
   if (name === 'POST /api/supporter/cancel') return user ? cancel(env, fetcher, user) : reply({ error: 'Sign in first.' }, 401)
+  if (name === 'POST /api/supporter/recheck') return user ? recheck(env, fetcher, user) : reply({ error: 'Sign in first.' }, 401)
   return null
 }
