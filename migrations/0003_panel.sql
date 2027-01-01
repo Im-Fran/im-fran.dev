@@ -1,0 +1,20 @@
+CREATE TABLE accounts (
+  discord_id TEXT PRIMARY KEY,
+  display_name TEXT,
+  email TEXT,
+  voxel_user_id INTEGER,
+  voxel_username TEXT
+);
+
+-- One row per confirmed charge. A row without a plugin is an access still to be used.
+CREATE TABLE payments (
+  subscription_id TEXT NOT NULL,
+  paid_at TEXT NOT NULL,
+  discord_id TEXT NOT NULL,
+  resource_id INTEGER,
+  unlocked_at TEXT,
+  voided_at TEXT,
+  emailed_at TEXT,
+  PRIMARY KEY (subscription_id, paid_at),
+  UNIQUE (discord_id, resource_id)
+);

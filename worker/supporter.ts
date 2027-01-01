@@ -1,4 +1,5 @@
 import { entitles, paidUntil } from '../shared/supporter.ts'
+import { sendPending } from './access.ts'
 import { authorizeUrl, exchangeCode, joinGuild, sendWelcome, setRole } from './discord.ts'
 import { alert } from './email.ts'
 import type { Env } from './env.ts'
@@ -123,8 +124,23 @@ export async function sync(env: Env, fetcher: typeof fetch, id: string, now = ne
     .run()
 
   const row = (await find(env, id))!
+  const email = sub.subscriber?.email_address
+  if (email) {
+    await env.DB.prepare(
+      'INSERT INTO accounts (discord_id, email) VALUES (?, ?) ON CONFLICT (discord_id) DO UPDATE SET email = COALESCE(accounts.email, excluded.email)',
+    )
+      .bind(row.discord_id, email)
+      .run()
+  }
+  const paidAt = sub.billing_info?.last_payment?.time
+  if (paidAt) {
+    await env.DB.prepare('INSERT OR IGNORE INTO payments (subscription_id, paid_at, discord_id, voided_at) VALUES (?, ?, ?, ?)')
+      .bind(id, paidAt, row.discord_id, row.revoked_at)
+      .run()
+  }
   if (row.status === 'ACTIVE') await cancelIfSecond(env, fetcher, row)
   await applyRole(env, fetcher, id, row.discord_id, now)
+  await sendPending(env, row.discord_id)
   return find(env, id)
 }
 
@@ -134,6 +150,13 @@ export async function revoke(env: Env, fetcher: typeof fetch, id: string, now = 
     env.DB.prepare('UPDATE subscriptions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').bind(now.toISOString(), id).run()
   if (!(await find(env, id)) && !(await sync(env, fetcher, id, now))) return
   if ((await mark()).meta.changes) {
+    // The refunded charge gives nothing; a plugin already unlocked with it stays.
+    await env.DB.prepare(
+      `UPDATE payments SET voided_at = ?1 WHERE subscription_id = ?2 AND resource_id IS NULL
+       AND paid_at = (SELECT MAX(paid_at) FROM payments WHERE subscription_id = ?2)`,
+    )
+      .bind(now.toISOString(), id)
+      .run()
     const { discord_id } = (await find(env, id))!
     await alert(env, 'Supporter refund or chargeback', `${id} (Discord ${discord_id}) was refunded or charged back. It loses its role and is cancelled.`)
     await applyRole(env, fetcher, id, discord_id, now)
@@ -169,6 +192,7 @@ export async function reconcile(env: Env, fetcher: typeof fetch = fetch, now = n
       console.error('reconcile', id, error)
     }
   }
+  await sendPending(env)
 }
 
 const reply = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'cache-control': 'no-store' } })

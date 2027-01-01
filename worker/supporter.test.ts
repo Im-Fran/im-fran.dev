@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
+import { accessOf } from './access.ts'
 import type { Env } from './env.ts'
 import { handle } from './index.ts'
 import { signSession } from './session.ts'
@@ -16,11 +17,13 @@ const SIGNED = Object.fromEntries(
   ['auth-algo', 'cert-url', 'transmission-id', 'transmission-sig', 'transmission-time'].map((n) => [`paypal-${n}`, 't1']),
 )
 
-type Sub = { status: string; custom_id: string; plan_id: string; billing_info?: { last_payment?: { time: string } } }
+type Sub = { status: string; custom_id: string; plan_id: string; billing_info?: { last_payment?: { time: string } }; subscriber?: { email_address: string } }
 
 function setup() {
   const sqlite = new DatabaseSync(':memory:')
-  sqlite.exec(readFileSync(new URL('../migrations/0002_subscriptions.sql', import.meta.url), 'utf8'))
+  for (const file of ['0002_subscriptions', '0003_panel']) {
+    sqlite.exec(readFileSync(new URL(`../migrations/${file}.sql`, import.meta.url), 'utf8'))
+  }
   const state = {
     subs: new Map<string, Sub>(),
     discord: [] as string[],
@@ -112,8 +115,8 @@ function setup() {
     throw new Error(`unexpected ${url}`)
   }) as typeof fetch
 
-  const add = (id: string, status = 'ACTIVE', paid = '2027-01-05T00:00:00Z', who = FRAN) =>
-    state.subs.set(id, { status, custom_id: who, plan_id: 'P-PLAN', billing_info: { last_payment: { time: paid } } })
+  const add = (id: string, status = 'ACTIVE', paid = '2027-01-05T00:00:00Z', who = FRAN, email?: string) =>
+    state.subs.set(id, { status, custom_id: who, plan_id: 'P-PLAN', billing_info: { last_payment: { time: paid } }, ...(email && { subscriber: { email_address: email } }) })
   const row = (id: string) => sqlite.prepare('SELECT * FROM subscriptions WHERE id = ?').get(id) as any
   const welcomes = () => state.discord.filter((c) => c.includes('/messages')).length
   const roles = () => state.discord.filter((c) => c.includes('/roles/')).map((c) => c.split(' ')[0])
@@ -556,4 +559,57 @@ test('a paid period that ends during a re-check grant is still recorded, so the 
   assert.equal(s.row('I-1').has_role, 1)
   await reconcile(s.env, s.fetcher)
   assert.equal(s.roles().at(-1), 'DELETE')
+})
+
+const payments = (s: ReturnType<typeof setup>) => s.sqlite.prepare('SELECT * FROM payments ORDER BY paid_at').all() as any[]
+const addPaid = (s: ReturnType<typeof setup>, paid = '2027-01-05T00:00:00Z') => s.add('I-1', 'ACTIVE', paid, FRAN, 'fran@example.com')
+
+test('each charge gives one access and one email, however often it is seen', async () => {
+  const s = setup()
+  addPaid(s)
+  await Promise.all([sync(s.env, s.fetcher, 'I-1', NOW), sync(s.env, s.fetcher, 'I-1', NOW)])
+  assert.equal(payments(s).length, 1)
+  assert.deepEqual(s.state.mails.map((m) => m.to), ['fran@example.com'])
+  assert.match(s.state.mails[0].text, /\/supporter#access/)
+  addPaid(s, '2027-02-05T00:00:00Z')
+  await sync(s.env, s.fetcher, 'I-1', at('2027-02-06T00:00:00Z'))
+  assert.equal((await accessOf(s.env, FRAN)).available, 2)
+  assert.equal(s.state.mails.length, 2)
+})
+
+test('without an email the access is kept and the email waits for an address', async () => {
+  const s = setup()
+  s.add('I-1')
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  assert.equal(s.state.mails.length, 0)
+  assert.equal((await accessOf(s.env, FRAN)).available, 1)
+  s.sqlite.prepare('INSERT INTO accounts (discord_id, email) VALUES (?, ?)').run(FRAN, 'new@example.com')
+  await reconcile(s.env, s.fetcher, NOW)
+  await reconcile(s.env, s.fetcher, NOW)
+  assert.deepEqual(s.state.mails.map((m) => m.to), ['new@example.com'])
+})
+
+test('a failed email is retried by the cron', async () => {
+  const s = setup()
+  addPaid(s)
+  const send = s.env.EMAIL.send
+  s.env.EMAIL.send = async () => {
+    throw new Error('down')
+  }
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  assert.equal(payments(s)[0].emailed_at, null)
+  s.env.EMAIL.send = send
+  await reconcile(s.env, s.fetcher, NOW)
+  assert.equal(s.state.mails.length, 1)
+})
+
+test('a refund voids the unused access of the latest charge only', async () => {
+  const s = setup()
+  s.add('I-1')
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  s.add('I-1', 'ACTIVE', '2027-02-05T00:00:00Z')
+  await sync(s.env, s.fetcher, 'I-1', at('2027-02-06T00:00:00Z'))
+  await revoke(s.env, s.fetcher, 'I-1', at('2027-02-07T00:00:00Z'))
+  assert.deepEqual(payments(s).map((p) => Boolean(p.voided_at)), [false, true])
+  assert.equal((await accessOf(s.env, FRAN)).available, 1)
 })

@@ -19,18 +19,22 @@ test('replaces dev with anonymized production rows', () => {
     INSERT INTO donations VALUES ('ORDER-ANON', 'created', 100, '', '', NULL, NULL, NULL, NULL, 0, NULL, '2026-01-02');
     INSERT INTO subscriptions VALUES ('I-REAL', '123456789012345678', 'ACTIVE', NULL, 1, NULL, NULL, NULL, 'x', 'x');
     INSERT INTO subscriptions VALUES ('I-OLD', '123456789012345678', 'CANCELLED', NULL, 0, NULL, NULL, NULL, 'x', 'x');
+    INSERT INTO accounts VALUES ('123456789012345678', 'Jane', 'jane@real.cl', 567491, 'janevoxel');
+    INSERT INTO payments VALUES ('I-REAL', '2026-01-01', '123456789012345678', NULL, NULL, NULL, NULL);
   `)
   const dev = database()
   dev.exec(`CREATE TABLE only_in_dev (a); CREATE VIEW dev_view AS SELECT a FROM only_in_dev;
     INSERT INTO donations (order_id, amount_cents, name, message, created_at) VALUES ('DEV', 1, 'dev', '', 'x')`)
 
   const { sql, counts } = buildImport({ prod, dev })
-  for (const secret of ['ORDER-REAL', 'Jane', 'call me', 'COFFEE-REAL', 'real.cl', 'I-REAL', '123456789012345678']) {
+  for (const secret of ['ORDER-REAL', 'Jane', 'call me', 'COFFEE-REAL', 'real.cl', 'I-REAL', '123456789012345678', '567491', 'janevoxel']) {
     assert.ok(!sql.includes(secret), secret)
   }
   dev.exec(sql)
 
-  assert.deepEqual(counts, { donations: 2, subscriptions: 2 })
+  assert.deepEqual(counts, { donations: 2, subscriptions: 2, accounts: 1, payments: 1 })
+  const [payment] = dev.prepare('SELECT * FROM payments').all()
+  assert.ok(dev.prepare('SELECT 1 FROM subscriptions WHERE id = ? AND discord_id = ?').get(payment.subscription_id, payment.discord_id))
   assert.equal(dev.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('only_in_dev', 'dev_view')").get().n, 0)
   const [paid, anonymous] = dev.prepare('SELECT * FROM donations ORDER BY created_at').all()
   assert.equal(paid.amount_cents, 500)
@@ -46,7 +50,7 @@ test('works with an empty production and an empty dev', () => {
   const dev = new DatabaseSync(':memory:')
   const { sql, counts } = buildImport({ prod: database(), dev })
   dev.exec(sql)
-  assert.deepEqual(counts, { donations: 0, subscriptions: 0 })
+  assert.deepEqual(counts, { donations: 0, subscriptions: 0, accounts: 0, payments: 0 })
 })
 
 test('refuses to run with a column nobody classified', () => {

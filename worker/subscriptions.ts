@@ -7,6 +7,7 @@ export type Subscription = {
   plan_id: string
   plan_overridden?: boolean
   billing_info?: { last_payment?: { time: string } }
+  subscriber?: { email_address?: string }
 }
 
 const path = (id: string) => `/v1/billing/subscriptions/${encodeURIComponent(id)}`

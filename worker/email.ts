@@ -12,6 +12,21 @@ export async function sendThanks(env: Env, to: string, coupon: { code: string; p
   })
 }
 
+export async function sendAccess(env: Env, to: string, available: number) {
+  await env.EMAIL.send({
+    from: env.MAIL_FROM,
+    to,
+    subject: 'You have a plugin to unlock',
+    text: `Thank you for being a Supporter! This month's payment gives you a free Super plugin, yours forever.
+
+You have ${available} ${available === 1 ? 'access' : 'accesses'} to use: ${env.SITE_URL || 'https://im-fran.dev'}/supporter#access
+
+Already own every Super plugin? Your access is saved for a future one.
+
+— Im-Fran`,
+  })
+}
+
 export async function alert(env: Env, subject: string, text: string) {
   console.error(`${subject}: ${text}`)
   try {
