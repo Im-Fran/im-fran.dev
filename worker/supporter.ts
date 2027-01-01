@@ -58,11 +58,22 @@ async function cancelIfSecond(env: Env, fetcher: typeof fetch, row: Row) {
 const retryNextRun = (env: Env, id: string, now: Date) =>
   env.DB.prepare('UPDATE subscriptions SET checked_at = ? WHERE id = ?').bind(ago(now, 23 / 24), id).run()
 
+// Writes down what Discord was just told. A refund can land while it was being told to grant:
+// then take the role back, even if the refund's own run left nothing in `has_role`.
+async function settle(env: Env, fetcher: typeof fetch, id: string, discordId: string, rows: Row[], now: Date) {
+  for (const r of rows) {
+    await env.DB.prepare('UPDATE subscriptions SET has_role = ? WHERE id = ?').bind(entitles(r, now) ? 1 : 0, r.id).run()
+  }
+  if (!rows.some((r) => entitles(r, now)) || (await rowsOf(env, discordId)).some((r) => entitles(r, now))) return true
+  await applyRole(env, fetcher, id, discordId, now, true)
+  return false
+}
+
 // Gives or takes the role according to every subscription of the person, then welcomes them once.
-async function applyRole(env: Env, fetcher: typeof fetch, id: string, discordId: string, now: Date) {
+async function applyRole(env: Env, fetcher: typeof fetch, id: string, discordId: string, now: Date, granted = false) {
   const rows = await rowsOf(env, discordId)
   const wanted = rows.some((r) => entitles(r, now))
-  if (!wanted && !rows.some((r) => r.has_role)) return
+  if (!wanted && !granted && !rows.some((r) => r.has_role)) return
   try {
     await setRole(env, fetcher, discordId, wanted)
   } catch (error) {
@@ -77,10 +88,7 @@ async function applyRole(env: Env, fetcher: typeof fetch, id: string, discordId:
     }
     return
   }
-  for (const r of rows) {
-    await env.DB.prepare('UPDATE subscriptions SET has_role = ? WHERE id = ?').bind(entitles(r, now) ? 1 : 0, r.id).run()
-  }
-  if (!wanted) return
+  if (!(await settle(env, fetcher, id, discordId, rows, now)) || !wanted) return
 
   // Claim before sending so two simultaneous requests cannot both welcome.
   const claim = await env.DB.prepare(
@@ -278,9 +286,11 @@ async function cancel(env: Env, fetcher: typeof fetch, user: User) {
 // The role can be lost in Discord (left the server, removed by hand): ask PayPal again and put it back.
 // ponytail: no cooldown; only paid-up accounts get past the first line. Add one if it is abused.
 async function recheck(env: Env, fetcher: typeof fetch, user: User) {
-  const paidUp = async () => (await rowsOf(env, user.id)).filter((r) => entitles(r, new Date()))
-  for (const r of await paidUp()) await sync(env, fetcher, r.id)
-  const rows = await paidUp()
+  const paidUp = async (now: Date) => (await rowsOf(env, user.id)).filter((r) => entitles(r, now))
+  for (const r of await paidUp(new Date())) await sync(env, fetcher, r.id)
+  // One clock reading to grant and to record it: a period ending in between must stay on record for the cron.
+  const now = new Date()
+  const rows = await paidUp(now)
   if (rows.length) {
     try {
       await setRole(env, fetcher, user.id, true)
@@ -288,7 +298,7 @@ async function recheck(env: Env, fetcher: typeof fetch, user: User) {
       if (!String(error).includes('10007')) throw error
       return reply({ error: 'You are not in my Discord server. Sign out and sign in again to rejoin.' }, 409)
     }
-    for (const r of rows) await env.DB.prepare('UPDATE subscriptions SET has_role = 1 WHERE id = ?').bind(r.id).run()
+    await settle(env, fetcher, rows[0].id, user.id, rows, now)
   }
   return reply(await view(env, user))
 }
