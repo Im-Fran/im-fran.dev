@@ -44,7 +44,15 @@ pnpm wrangler secret put VOXEL_API_KEY --env production
 
 `VOXEL_API_KEY` needs the «Add & Edit Buyers» permission: Supporters unlock plugins with it
 (`addBuyer`). It also needs «List resources & buyers», to see who already has a plugin
-(`listBuyers`). Development only adds real buyers (or coupons) with `SANDBOX_COUPONS=true`.
+(`listBuyers`).
+
+`ADMIN_DISCORD_ID` is the Discord ID of who can use `/admin` to give subscriptions by hand
+(cash, gifts). Without it the admin routes answer 404.
+
+```sh
+pnpm wrangler secret put ADMIN_DISCORD_ID --env development
+pnpm wrangler secret put ADMIN_DISCORD_ID --env production
+``` Development only adds real buyers (or coupons) with `SANDBOX_COUPONS=true`.
 Before the first production release with plugin accesses, check by hand that a buyer added
 through the API gets the plugin without being charged (see
 `docs/superpowers/plans/2027-01-01-supporter-panel.md`, Task 1).

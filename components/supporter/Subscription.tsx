@@ -15,6 +15,7 @@ export function Subscription({ state, busy, act, waiting, processing, onCheck }:
         <h2>{PRICE_LABEL}</h2>
         <p>
           {status === 'active' && until && `Renews on ${day(until)}.`}
+          {status === 'gift' && until && `Your Supporter plan runs until ${day(until)}. Nothing is charged.`}
           {status === 'cancelled' && until && `Cancelled. You keep access until ${day(until)}.`}
           {status === 'suspended' && 'Your last payment failed, so the role was removed. Subscribe again to get it back.'}
           {status === 'none' && !waiting && 'You have no active subscription. What you unlocked is still yours.'}

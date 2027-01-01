@@ -4,6 +4,7 @@ import { accountOf, linkVoxel, saveAccount } from './account.ts'
 import { authorizeUrl, exchangeCode, joinGuild, sendWelcome, setRole } from './discord.ts'
 import { alert } from './email.ts'
 import type { Env } from './env.ts'
+import { addGrant, endGrant, isGrant, listGrants, recordMonths } from './grants.ts'
 import { api } from './paypal.ts'
 import { cookie, readSession, SESSION_SECONDS, signSession, type User } from './session.ts'
 import { cancelSubscription, createSubscription, getSubscription } from './subscriptions.ts'
@@ -111,6 +112,16 @@ async function applyRole(env: Env, fetcher: typeof fetch, id: string, discordId:
 
 /** Makes the row and the Discord role match what PayPal says. Safe to repeat and to run out of order. */
 export async function sync(env: Env, fetcher: typeof fetch, id: string, now = new Date()): Promise<Row | null> {
+  // Given by hand: there is nothing to ask PayPal.
+  if (isGrant(id)) {
+    const grant = await find(env, id)
+    if (!grant) return null
+    await env.DB.prepare('UPDATE subscriptions SET checked_at = ? WHERE id = ?').bind(now.toISOString(), id).run()
+    await recordMonths(env, id, { ...grant, paid_until: grant.paid_until! }, now)
+    await applyRole(env, fetcher, id, grant.discord_id, now)
+    await sendPending(env, grant.discord_id)
+    return find(env, id)
+  }
   const sub = await getSubscription(env, fetcher, id)
   if (!sub || !/^\d{17,20}$/.test(sub.custom_id ?? '')) return null
   // Only new rows are held to the current plan and price: a plan change must not orphan who already pays.
@@ -195,7 +206,7 @@ export async function reconcile(env: Env, fetcher: typeof fetch = fetch, now = n
      WHERE (has_role = 1 AND paid_until <= ?1)
         OR (checked_at <= ?2
             AND NOT (status = 'APPROVAL_PENDING' AND created_at <= ?3)
-            AND NOT (status IN ('CANCELLED', 'EXPIRED') AND has_role = 0 AND COALESCE(paid_until, '') <= ?1))
+            AND NOT (status IN ('CANCELLED', 'EXPIRED', 'GRANT') AND has_role = 0 AND COALESCE(paid_until, '') <= ?1))
      ORDER BY (has_role = 1 AND paid_until <= ?1) DESC, checked_at
      LIMIT ?4`,
   )
@@ -265,13 +276,16 @@ async function view(env: Env, fetcher: typeof fetch, user: User) {
     status: active
       ? 'active'
       : row
-        ? 'cancelled'
+        ? row.status === 'GRANT'
+          ? 'gift'
+          : 'cancelled'
         : all.some((r) => r.status === 'ACTIVE' && !r.revoked_at)
           ? 'pending' // approved, first payment not confirmed
           : all.at(-1)?.status === 'SUSPENDED'
             ? 'suspended'
             : 'none',
-    until: row?.paid_until ?? null,
+    // With grants queued one after another, the last one says when it all ends.
+    until: (row?.status === 'GRANT' ? all.filter((r) => r.status === 'GRANT').map((r) => r.paid_until!).sort().at(-1) : row?.paid_until) ?? null,
     roleOk: !row || rows.some((r) => r.has_role),
   }
 }
@@ -419,10 +433,32 @@ async function webhook(env: Env, fetcher: typeof fetch, request: Request) {
   return reply({ ok: true })
 }
 
+// Anyone else is told there is nothing here.
+async function admin(request: Request, env: Env, fetcher: typeof fetch, name: string, user: User | null) {
+  if (!env.ADMIN_DISCORD_ID || user?.id !== env.ADMIN_DISCORD_ID) return reply({ error: 'Not found.' }, 404)
+  const now = new Date()
+  const list = async () => reply({ grants: await listGrants(env, now) })
+  if (name === 'GET /api/admin/grants') return list()
+  const body = await request.json().catch(() => null)
+  if (name === 'POST /api/admin/grants') {
+    const added = await addGrant(env, body, now)
+    if ('error' in added) return reply(added, 400)
+    await sync(env, fetcher, added.id, now)
+    return list()
+  }
+  if (name === 'POST /api/admin/grants/end') {
+    const id = String((body as { id?: unknown } | null)?.id ?? '')
+    if (!(await endGrant(env, id, now))) return reply({ error: 'That grant is not running.' }, 404)
+    await sync(env, fetcher, id, now)
+    return list()
+  }
+  return null
+}
+
 /** The supporter routes, or null for anything else. */
 export async function route(request: Request, env: Env, fetcher: typeof fetch): Promise<Response | null> {
   const { pathname, searchParams, origin: requestOrigin } = new URL(request.url)
-  if (!/^\/api\/(auth|supporter|paypal)(\/|$)/.test(pathname)) return null
+  if (!/^\/api\/(auth|supporter|paypal|admin)(\/|$)/.test(pathname)) return null
   if (!configured(env)) return reply({ error: 'Supporter subscriptions are not available yet.' }, 503)
   const name = `${request.method} ${pathname}`
   const origin = env.SITE_URL || requestOrigin
@@ -441,6 +477,7 @@ export async function route(request: Request, env: Env, fetcher: typeof fetch): 
     return res
   }
   const user = await readSession(request.headers.get('cookie'), env.SESSION_SECRET!, new Date())
+  if (pathname.startsWith('/api/admin/')) return admin(request, env, fetcher, name, user)
   if (name === 'GET /api/supporter') {
     if (!user) return reply({ user: null })
     await refresh(env, fetcher, user, searchParams.get('subscription_id'), false)

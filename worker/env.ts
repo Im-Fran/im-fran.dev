@@ -31,4 +31,6 @@ export type Env = {
   PAYPAL_PLAN_ID?: string
   PAYPAL_WEBHOOK_ID?: string
   SESSION_SECRET?: string
+  /** Discord ID of who may give subscriptions by hand. Unset: nobody. */
+  ADMIN_DISCORD_ID?: string
 }

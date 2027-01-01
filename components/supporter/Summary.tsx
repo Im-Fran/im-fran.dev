@@ -4,8 +4,8 @@ import { day, type SignedIn } from './types'
 
 export function Summary({ state }: { state: SignedIn }) {
   const { status, until, roleOk, available, unlocked } = state
-  const subscribed = status === 'active' || status === 'cancelled'
-  const ends = status === 'cancelled' && until ? ` until ${day(until)}` : ''
+  const subscribed = status === 'active' || status === 'cancelled' || status === 'gift'
+  const ends = (status === 'cancelled' || status === 'gift') && until ? ` until ${day(until)}` : ''
   const perks = [
     ['Super plugins', `${unlocked.length} unlocked, ${available} ${available === 1 ? 'access' : 'accesses'} to use. Yours forever.`],
     ...(status === 'active' ? [['Next access', until ? `With your payment on ${day(until)}.` : 'With your next monthly payment.']] : []),
@@ -19,7 +19,7 @@ export function Summary({ state }: { state: SignedIn }) {
         <SupporterEmblem />
       </header>
       <h2>
-        {status === 'active' ? `Supporter · ${PRICE_LABEL}` : status === 'cancelled' ? 'Supporter · cancelled' : status === 'pending' ? 'Confirming your subscription' : 'No active plan'}
+        {status === 'active' ? `Supporter · ${PRICE_LABEL}` : status === 'cancelled' ? 'Supporter · cancelled' : status === 'gift' ? 'Supporter' : status === 'pending' ? 'Confirming your subscription' : 'No active plan'}
       </h2>
       <dl>
         {perks.map(([name, detail]) => (

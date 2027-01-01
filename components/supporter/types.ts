@@ -1,6 +1,6 @@
 export type SignedIn = {
   user: { id: string; name: string }
-  status: 'none' | 'pending' | 'suspended' | 'active' | 'cancelled'
+  status: 'none' | 'pending' | 'suspended' | 'active' | 'cancelled' | 'gift'
   until: string | null
   roleOk: boolean
   member: boolean

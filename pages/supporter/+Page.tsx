@@ -119,7 +119,7 @@ export default function Page() {
       setState(data)
       setReturned(false)
       if (name === 'cancel' && data.status === 'none') setNotice('Subscription cancelled.')
-      if (name === 'recheck' && (data.status === 'active' || data.status === 'cancelled')) setNotice('Your Supporter role is on your Discord account.')
+      if (name === 'recheck' && ['active', 'cancelled', 'gift'].includes(data.status)) setNotice('Your Supporter role is on your Discord account.')
       if (name === 'account') setNotice('Saved.')
       if (name === 'voxel') setNotice('voxel.shop account linked.')
       if (name === 'unlock') setNotice(`${SUPER_PLUGINS.find((p) => p.resourceId === body?.resourceId)?.name} is now on your voxel.shop account.`)
@@ -132,7 +132,7 @@ export default function Page() {
   }
 
   const user = state?.user ? state : null
-  const supporter = user?.status === 'active' || user?.status === 'cancelled'
+  const supporter = user?.status === 'active' || user?.status === 'cancelled' || user?.status === 'gift'
   const waiting = user?.status === 'pending' || (user?.status === 'none' && returned)
   const offer = (user?.status === 'none' && !returned) || user?.status === 'suspended'
 
