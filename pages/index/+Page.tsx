@@ -1,5 +1,5 @@
 import avatar from '../../assets/images/avatar.png'
-import { Coffee, GitHub, Hexagon, SimpleCoreAPI, SpigotMC, Voxel } from '../../components/icons'
+import { Coffee, Discord, GitHub, Hexagon, SimpleCoreAPI, SpigotMC, Voxel } from '../../components/icons'
 import { CoffeeDialog } from '../../components/CoffeeDialog'
 import { DevBadge } from '../../components/DevBadge'
 import { SupporterEmblem } from '../../components/SupporterEmblem'
@@ -65,6 +65,14 @@ export default function Page() {
         </a>
 
         <CoffeeDialog />
+
+        <a className="b api" href="/discord" target="_blank" rel="noopener">
+          <Discord />
+          <span>
+            <b>Discord</b>
+            <small>Join the server</small>
+          </span>
+        </a>
 
         <a className="b api" href="/supporter">
           <SupporterEmblem className="mini" />
