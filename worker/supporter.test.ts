@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
+import { accessOf, unlock } from './access.ts'
 import type { Env } from './env.ts'
 import { handle } from './index.ts'
 import { signSession } from './session.ts'
@@ -16,11 +17,13 @@ const SIGNED = Object.fromEntries(
   ['auth-algo', 'cert-url', 'transmission-id', 'transmission-sig', 'transmission-time'].map((n) => [`paypal-${n}`, 't1']),
 )
 
-type Sub = { status: string; custom_id: string; plan_id: string; billing_info?: { last_payment?: { time: string } } }
+type Sub = { status: string; custom_id: string; plan_id: string; billing_info?: { last_payment?: { time: string } }; subscriber?: { email_address: string } }
 
 function setup() {
   const sqlite = new DatabaseSync(':memory:')
-  sqlite.exec(readFileSync(new URL('../migrations/0002_subscriptions.sql', import.meta.url), 'utf8'))
+  for (const file of ['0002_subscriptions', '0003_panel']) {
+    sqlite.exec(readFileSync(new URL(`../migrations/${file}.sql`, import.meta.url), 'utf8'))
+  }
   const state = {
     subs: new Map<string, Sub>(),
     discord: [] as string[],
@@ -29,6 +32,11 @@ function setup() {
     roleDown: false,
     welcomeDown: false,
     broken: '',
+    owned: false,
+    sales: {} as Record<string, { create_time: string }>,
+    voxelDown: false,
+    granted: [] as string[],
+    buyers: [] as string[],
     signature: 'SUCCESS',
     verifyBody: '',
     memberGone: false,
@@ -70,6 +78,19 @@ function setup() {
     const url = String(input)
     const method = init?.method ?? 'GET'
     if (url.endsWith('/v1/oauth2/token')) return json({ access_token: 't' })
+    if (url === 'https://api.voxel.shop/v1/getResourceUserData') {
+      return json({ response: { success: true, resource: { purchaseValid: state.owned } } })
+    }
+    if (url === 'https://api.voxel.shop/v1/addBuyer') {
+      if (state.voxelDown) return json({ response: { success: false } })
+      state.granted.push((init!.body as URLSearchParams).get('resource_id')!)
+      state.buyers.push((init!.body as URLSearchParams).get('user_id')!)
+      return json({ response: { success: true } })
+    }
+    if (url.startsWith('https://api.voxel.shop/v1/getUserId?')) {
+      const found = new URL(url).searchParams.get('username') === 'fran'
+      return json({ response: found ? { success: true, user: { id: 42, username: 'Fran' } } : { success: false } })
+    }
     const found = url.match(/\/v1\/billing\/subscriptions\/([^/]+)(\/cancel)?$/)
     if (found) {
       const [, id, cancel] = found
@@ -91,6 +112,8 @@ function setup() {
       state.created = JSON.parse(String(init?.body))
       return json({ id: 'I-NEW', links: [{ rel: 'approve', href: 'https://paypal.test/approve' }] }, 201)
     }
+    const sale = state.sales[url.split('/v1/payments/sale/')[1]]
+    if (sale) return json(sale)
     if (url.endsWith('/v1/payments/sale/SALE1')) return json({ billing_agreement_id: 'I-1' })
     if (url.includes('/v1/payments/refund/')) return json(state.refund)
     if (url.includes('/v1/payments/sale/')) return json({}, 404)
@@ -112,8 +135,8 @@ function setup() {
     throw new Error(`unexpected ${url}`)
   }) as typeof fetch
 
-  const add = (id: string, status = 'ACTIVE', paid = '2027-01-05T00:00:00Z', who = FRAN) =>
-    state.subs.set(id, { status, custom_id: who, plan_id: 'P-PLAN', billing_info: { last_payment: { time: paid } } })
+  const add = (id: string, status = 'ACTIVE', paid = '2027-01-05T00:00:00Z', who = FRAN, email?: string) =>
+    state.subs.set(id, { status, custom_id: who, plan_id: 'P-PLAN', billing_info: { last_payment: { time: paid } }, ...(email && { subscriber: { email_address: email } }) })
   const row = (id: string) => sqlite.prepare('SELECT * FROM subscriptions WHERE id = ?').get(id) as any
   const welcomes = () => state.discord.filter((c) => c.includes('/messages')).length
   const roles = () => state.discord.filter((c) => c.includes('/roles/')).map((c) => c.split(' ')[0])
@@ -302,7 +325,17 @@ test('sign-in round trip joins the server and sets a session', async () => {
   assert.match(session, /HttpOnly; Secure; SameSite=Lax/)
   assert.deepEqual(s.state.discord, [`PUT /guilds/guild/members/${FRAN}`])
   const me = await s.call('GET', '/api/supporter', { headers: { cookie: session.split(';')[0] } })
-  assert.deepEqual(me.data, { user: { id: FRAN, name: 'Fran' }, status: 'none', until: null, roleOk: true })
+  assert.deepEqual(me.data, {
+    user: { id: FRAN, name: 'Fran' },
+    status: 'none',
+    until: null,
+    roleOk: true,
+    member: false,
+    available: 0,
+    unlocked: [],
+    pending: [],
+    account: { displayName: 'Fran', email: '', voxelUsername: null },
+  })
 })
 
 test('a wrong or missing state sets no session', async () => {
@@ -556,4 +589,250 @@ test('a paid period that ends during a re-check grant is still recorded, so the 
   assert.equal(s.row('I-1').has_role, 1)
   await reconcile(s.env, s.fetcher)
   assert.equal(s.roles().at(-1), 'DELETE')
+})
+
+const payments = (s: ReturnType<typeof setup>) => s.sqlite.prepare('SELECT * FROM payments ORDER BY paid_at').all() as any[]
+const addPaid = (s: ReturnType<typeof setup>, paid = '2027-01-05T00:00:00Z') => s.add('I-1', 'ACTIVE', paid, FRAN, 'fran@example.com')
+
+test('each charge gives one access and one email, however often it is seen', async () => {
+  const s = setup()
+  addPaid(s)
+  await Promise.all([sync(s.env, s.fetcher, 'I-1', NOW), sync(s.env, s.fetcher, 'I-1', NOW)])
+  assert.equal(payments(s).length, 1)
+  assert.deepEqual(s.state.mails.map((m) => m.to), ['fran@example.com'])
+  assert.match(s.state.mails[0].text, /\/supporter#access/)
+  addPaid(s, '2027-02-05T00:00:00Z')
+  await sync(s.env, s.fetcher, 'I-1', at('2027-02-06T00:00:00Z'))
+  assert.equal((await accessOf(s.env, FRAN)).available, 2)
+  assert.equal(s.state.mails.length, 2)
+})
+
+test('without an email the access is kept and the email waits for an address', async () => {
+  const s = setup()
+  s.add('I-1')
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  assert.equal(s.state.mails.length, 0)
+  assert.equal((await accessOf(s.env, FRAN)).available, 1)
+  s.sqlite.prepare('INSERT INTO accounts (discord_id, email) VALUES (?, ?)').run(FRAN, 'new@example.com')
+  await reconcile(s.env, s.fetcher, NOW)
+  await reconcile(s.env, s.fetcher, NOW)
+  assert.deepEqual(s.state.mails.map((m) => m.to), ['new@example.com'])
+})
+
+test('a failed email is retried by the cron', async () => {
+  const s = setup()
+  addPaid(s)
+  const send = s.env.EMAIL.send
+  s.env.EMAIL.send = async () => {
+    throw new Error('down')
+  }
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  assert.equal(payments(s)[0].emailed_at, null)
+  s.env.EMAIL.send = send
+  await reconcile(s.env, s.fetcher, NOW)
+  assert.equal(s.state.mails.length, 1)
+})
+
+test('a refund voids the unused access of the latest charge only', async () => {
+  const s = setup()
+  s.add('I-1')
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  s.add('I-1', 'ACTIVE', '2027-02-05T00:00:00Z')
+  await sync(s.env, s.fetcher, 'I-1', at('2027-02-06T00:00:00Z'))
+  await revoke(s.env, s.fetcher, 'I-1', at('2027-02-07T00:00:00Z'))
+  assert.deepEqual(payments(s).map((p) => Boolean(p.voided_at)), [false, true])
+  assert.equal((await accessOf(s.env, FRAN)).available, 1)
+})
+
+const post = (s: ReturnType<typeof setup>, path: string, body: unknown) =>
+  s.call('POST', `/api/supporter/${path}`, { who: FRAN, body: JSON.stringify(body) })
+
+test('account details are validated and saved', async () => {
+  const s = setup()
+  for (const bad of [{ displayName: '', email: 'a@b.co' }, { displayName: 'x'.repeat(41), email: 'a@b.co' }, { displayName: 'Fran', email: 'nope' }, null]) {
+    assert.equal((await post(s, 'account', bad)).status, 400)
+  }
+  const { data } = await post(s, 'account', { displayName: ' Fran ', email: 'a@b.co' })
+  assert.deepEqual(data.account, { displayName: 'Fran', email: 'a@b.co', voxelUsername: null })
+})
+
+test('linking voxel stores the resolved user, and an unknown username saves nothing', async () => {
+  const s = setup()
+  const missing = await post(s, 'voxel', { username: 'nobody' })
+  assert.deepEqual([missing.status, missing.data.error], [404, 'We could not find that voxel.shop username.'])
+  assert.equal((await post(s, 'voxel', { username: '  ' })).status, 400)
+  const { data } = await post(s, 'voxel', { username: 'fran' })
+  assert.equal(data.account.voxelUsername, 'Fran')
+})
+
+test('account routes need a session and the same origin', async () => {
+  const s = setup()
+  assert.equal((await s.call('POST', '/api/supporter/account')).status, 401)
+  assert.equal((await s.call('POST', '/api/supporter/voxel', { who: FRAN, origin: 'https://evil.test' })).status, 403)
+})
+
+async function ready() {
+  const s = setup()
+  s.env.SANDBOX_COUPONS = 'true'
+  s.add('I-1')
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  await post(s, 'voxel', { username: 'fran' })
+  return s
+}
+
+test('unlocking spends one access and adds the buyer', async () => {
+  const s = await ready()
+  const { data } = await post(s, 'unlock', { resourceId: 1478 })
+  assert.deepEqual([data.available, data.unlocked, s.state.granted], [0, [1478], ['1478']])
+  const again = await post(s, 'unlock', { resourceId: 1645 })
+  assert.deepEqual([again.status, again.data.error], [409, 'You have no access left to use.'])
+})
+
+test('two unlocks at once spend one access', async () => {
+  const s = await ready()
+  s.add('I-1', 'ACTIVE', '2027-02-05T00:00:00Z')
+  await sync(s.env, s.fetcher, 'I-1', at('2027-02-06T00:00:00Z'))
+  await Promise.all([post(s, 'unlock', { resourceId: 1478 }), post(s, 'unlock', { resourceId: 1478 })])
+  assert.equal((await accessOf(s.env, FRAN)).available, 1)
+  assert.equal(s.state.granted.length, 1)
+})
+
+test('a failed addBuyer keeps the access and alerts', async () => {
+  const s = await ready()
+  s.state.voxelDown = true
+  assert.equal((await post(s, 'unlock', { resourceId: 1478 })).status, 502)
+  assert.equal((await accessOf(s.env, FRAN)).available, 1)
+  assert.equal(s.state.mails.at(-1)!.to, 'owner@example.com')
+})
+
+test('a plugin already owned is marked without spending an access', async () => {
+  const s = await ready()
+  s.state.owned = true
+  const { data } = await post(s, 'unlock', { resourceId: 1478 })
+  assert.deepEqual([data.available, data.unlocked, s.state.granted], [1, [1478], []])
+})
+
+test('only Super plugins, only with voxel linked, and sandbox never adds buyers', async () => {
+  const s = setup()
+  s.add('I-1')
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  assert.equal((await post(s, 'unlock', { resourceId: 1 })).status, 400)
+  assert.equal((await post(s, 'unlock', { resourceId: 1478 })).status, 409)
+  await post(s, 'voxel', { username: 'fran' })
+  assert.equal((await post(s, 'unlock', { resourceId: 1478 })).status, 200)
+  assert.deepEqual(s.state.granted, [])
+})
+
+test('each refund voids the access of the charge it refunds, also on redelivery', async () => {
+  const s = setup()
+  s.add('I-1')
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  s.add('I-1', 'ACTIVE', '2027-02-05T00:00:00Z')
+  await sync(s.env, s.fetcher, 'I-1', at('2027-02-06T00:00:00Z'))
+  s.state.sales = { JAN: { create_time: '2027-01-05T00:00:03Z' }, FEB: { create_time: '2027-02-04T23:59:58Z' } }
+  const refund = (sale_id: string) => s.hook('PAYMENT.SALE.REFUNDED', { sale_id, billing_agreement_id: 'I-1' })
+  const voided = () => payments(s).map((p) => Boolean(p.voided_at))
+
+  await refund('JAN')
+  assert.deepEqual(voided(), [true, false])
+  await refund('JAN')
+  assert.deepEqual(voided(), [true, false])
+  await refund('FEB')
+  assert.deepEqual(voided(), [true, true])
+})
+
+test('a refund landing while a charge is recorded still voids it', async () => {
+  const s = setup()
+  s.add('I-1')
+  const { prepare } = s.env.DB
+  s.env.DB.prepare = (sql) => {
+    if (sql.startsWith('INSERT OR IGNORE INTO payments')) s.sqlite.prepare("UPDATE subscriptions SET revoked_at = 'now'").run()
+    return prepare(sql)
+  }
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  assert.equal(payments(s)[0].voided_at, 'now')
+})
+
+test('a refund during an unlock that then fails does not give the access back', async () => {
+  const s = await ready()
+  const { fetcher } = s
+  s.state.voxelDown = true
+  const refunding = (async (input: any, init?: RequestInit) => {
+    if (String(input).endsWith('/v1/addBuyer')) await revoke(s.env, fetcher, 'I-1', NOW)
+    return fetcher(input, init)
+  }) as typeof fetch
+  await unlock(s.env, refunding, FRAN, 1478, NOW)
+  assert.deepEqual([(await accessOf(s.env, FRAN)).available, (await accessOf(s.env, FRAN)).unlocked], [0, []])
+})
+
+test('a refund that matches no recorded charge tells the owner', async () => {
+  const s = setup()
+  s.add('I-1')
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  await revoke(s.env, s.fetcher, 'I-1', NOW, '2026-11-05T00:00:00Z')
+  assert.ok(s.state.mails.some((m) => m.subject === 'Refunded charge has no access on record'))
+  assert.equal(payments(s)[0].voided_at, null)
+})
+
+test('without an access left, voxel is not asked and nothing is recorded', async () => {
+  const s = setup()
+  s.env.SANDBOX_COUPONS = 'true'
+  s.state.owned = true
+  await post(s, 'voxel', { username: 'fran' })
+  const res = await post(s, 'unlock', { resourceId: 1478 })
+  assert.deepEqual([res.status, res.data.error, payments(s).length], [409, 'You have no access left to use.', 0])
+})
+
+test('an addBuyer whose answer is lost keeps the access spent if voxel added the buyer', async () => {
+  const s = await ready()
+  const lost = (async (input: any, init?: RequestInit) => {
+    if (!String(input).endsWith('/v1/addBuyer')) return s.fetcher(input, init)
+    s.state.owned = true
+    throw new Error('connection reset')
+  }) as typeof fetch
+  assert.equal(await unlock(s.env, lost, FRAN, 1478, NOW), null)
+  assert.deepEqual([(await accessOf(s.env, FRAN)).available, (await accessOf(s.env, FRAN)).unlocked], [0, [1478]])
+})
+
+// What a Worker stopped between the claim and voxel's answer leaves behind.
+const interrupt = (s: ReturnType<typeof setup>) => s.sqlite.prepare('UPDATE payments SET resource_id = 1478, voxel_user_id = 42').run()
+
+test('an interrupted unlock is not shown as unlocked and can be finished', async () => {
+  const s = await ready()
+  interrupt(s)
+  const before = (await s.call('GET', '/api/supporter', { who: FRAN })).data
+  assert.deepEqual([before.available, before.unlocked, before.pending], [0, [], [1478]])
+  const { data } = await post(s, 'unlock', { resourceId: 1478 })
+  assert.deepEqual([data.unlocked, data.pending, s.state.granted], [[1478], [], ['1478']])
+})
+
+test('finishing an unlock voxel already did adds no buyer, and a failure keeps it pending', async () => {
+  const s = await ready()
+  interrupt(s)
+  s.state.voxelDown = true
+  assert.equal((await post(s, 'unlock', { resourceId: 1478 })).status, 502)
+  assert.deepEqual((await accessOf(s.env, FRAN)).pending, [1478])
+  s.state.owned = true
+  assert.deepEqual((await post(s, 'unlock', { resourceId: 1478 })).data.unlocked, [1478])
+  assert.deepEqual(s.state.granted, [])
+})
+
+test('an unfinished unlock goes to the voxel account it was started with', async () => {
+  const s = await ready()
+  interrupt(s)
+  s.sqlite.prepare('UPDATE accounts SET voxel_user_id = 99').run()
+  await post(s, 'unlock', { resourceId: 1478 })
+  assert.deepEqual(s.state.buyers, ['42'])
+})
+
+test('a second request cannot work on an unlock that is still running', async () => {
+  const s = await ready()
+  let second: Awaited<ReturnType<typeof unlock>> | undefined
+  const slow = (async (input: any, init?: RequestInit) => {
+    if (!String(input).endsWith('/v1/addBuyer')) return s.fetcher(input, init)
+    second ??= await unlock(s.env, s.fetcher, FRAN, 1478, NOW)
+    return s.fetcher(input, init)
+  }) as typeof fetch
+  assert.equal(await unlock(s.env, slow, FRAN, 1478, NOW), null)
+  assert.deepEqual([second?.status, s.state.buyers, (await accessOf(s.env, FRAN)).unlocked], [409, ['42'], [1478]])
 })

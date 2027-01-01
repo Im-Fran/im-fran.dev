@@ -20,7 +20,7 @@ Minecraft plugin. A monthly subscription gives a Supporter role on Discord.
 - **Coffee with PayPal:** US$3 to US$500, confirmed on the server before anything is rewarded.
 - **Coffee wall:** public name, message and amount, with a running total; emails are never shown.
 - **Automatic rewards:** thank-you email and single-use voxel.shop coupons.
-- **Supporter subscription:** sign in with Discord, pay US$8.99/month with PayPal, get the role while it is paid ([setup](docs/DEPLOY.md#supporter-subscriptions)).
+- **Supporter subscription:** sign in with Discord, pay US$8.99/month with PayPal, get the role and priority support while it is paid, plus one `Super` plugin to keep for every month paid ([setup](docs/DEPLOY.md#supporter-subscriptions)).
 - **Pre-rendered pages** served by one Cloudflare Worker.
 
 ## 🛠 Tech Stack

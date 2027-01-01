@@ -19,7 +19,7 @@ export function couponPercent(cents: number): 0 | 40 | 80 {
   return cents >= 500 ? 40 : 0
 }
 
-export function parseOrder(body: unknown, plugins: Plugin[]): Order | { error: string } {
+export function parseOrder(body: unknown, plugins: Pick<Plugin, 'resourceId' | 'name'>[]): Order | { error: string } {
   if (typeof body !== 'object' || body === null) return { error: 'Invalid request.' }
   const { amount, name = '', message = '', resourceId } = body as Record<string, unknown>
 

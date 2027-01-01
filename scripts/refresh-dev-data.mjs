@@ -38,6 +38,14 @@ export const createRules = (secret = randomBytes(32)) => {
   // NULL and '' mean something (no email, anonymous donor), so they stay.
   const fake = (make) => (value) => (value === null || value === '' ? value : make(hash(value)))
 
+  // Each function is shared by every table that holds that value, so the rows still match.
+  const subscriptionId = fake((h) => `I-${h.slice(0, 12).toUpperCase()}`)
+  // Development shares the Discord server and role with production: a real id here would let
+  // it give or take the role of a real person.
+  const discordId = fake((h) => `9${String(BigInt(`0x${h.slice(0, 16)}`) % 10n ** 17n).padStart(17, '0')}`)
+
+  const voxelUserId = fake((h) => Number.parseInt(h.slice(0, 8), 16))
+
   return {
     d1_migrations: { keep: ['id', 'name', 'applied_at'], columns: {} },
     donations: {
@@ -53,12 +61,24 @@ export const createRules = (secret = randomBytes(32)) => {
     subscriptions: {
       keep: ['status', 'paid_until', 'revoked_at', 'welcomed_at', 'alerted_at', 'checked_at', 'created_at'],
       columns: {
-        id: fake((h) => `I-${h.slice(0, 12).toUpperCase()}`),
-        // Development shares the Discord server and role with production: a real id here would let
-        // it give or take the role of a real person.
-        discord_id: fake((h) => `9${String(BigInt(`0x${h.slice(0, 16)}`) % 10n ** 17n).padStart(17, '0')}`),
+        id: subscriptionId,
+        discord_id: discordId,
         has_role: () => 0,
       },
+    },
+    accounts: {
+      keep: [],
+      columns: {
+        discord_id: discordId,
+        display_name: fake((h) => `Persona ${h.slice(0, 6)}`),
+        email: fake((h) => `dev+${h.slice(0, 12)}@example.com`),
+        voxel_user_id: voxelUserId,
+        voxel_username: fake((h) => `user_${h.slice(0, 8)}`),
+      },
+    },
+    payments: {
+      keep: ['paid_at', 'resource_id', 'claimed_at', 'unlocked_at', 'voided_at', 'emailed_at'],
+      columns: { subscription_id: subscriptionId, discord_id: discordId, voxel_user_id: voxelUserId },
     },
   }
 }

@@ -1,4 +1,6 @@
 import { entitles, paidUntil } from '../shared/supporter.ts'
+import { accessOf, sendPending, unlock } from './access.ts'
+import { accountOf, linkVoxel, saveAccount } from './account.ts'
 import { authorizeUrl, exchangeCode, joinGuild, sendWelcome, setRole } from './discord.ts'
 import { alert } from './email.ts'
 import type { Env } from './env.ts'
@@ -123,17 +125,57 @@ export async function sync(env: Env, fetcher: typeof fetch, id: string, now = ne
     .run()
 
   const row = (await find(env, id))!
+  const email = sub.subscriber?.email_address
+  if (email) {
+    await env.DB.prepare(
+      'INSERT INTO accounts (discord_id, email) VALUES (?, ?) ON CONFLICT (discord_id) DO UPDATE SET email = COALESCE(accounts.email, excluded.email)',
+    )
+      .bind(row.discord_id, email)
+      .run()
+  }
+  const paidAt = sub.billing_info?.last_payment?.time
+  if (paidAt) {
+    // revoked_at is read inside the insert: a refund can land at any moment.
+    await env.DB.prepare(
+      'INSERT OR IGNORE INTO payments (subscription_id, paid_at, discord_id, voided_at) VALUES (?1, ?2, ?3, (SELECT revoked_at FROM subscriptions WHERE id = ?1))',
+    )
+      .bind(id, paidAt, row.discord_id)
+      .run()
+  }
   if (row.status === 'ACTIVE') await cancelIfSecond(env, fetcher, row)
   await applyRole(env, fetcher, id, row.discord_id, now)
+  await sendPending(env, row.discord_id)
   return find(env, id)
 }
 
+// Voids the refunded charge, or the latest one if PayPal does not say which. A plugin already unlocked
+// with it stays, and the mark keeps the access from coming back if that unlock fails. Picks the same
+// row every time, so a repeated notice does no harm.
+async function voidAccess(env: Env, id: string, chargedAt: string | undefined, now: Date) {
+  const charge = await env.DB.prepare(
+    `SELECT paid_at FROM payments WHERE subscription_id = ?1
+     AND (?2 IS NULL OR abs(julianday(paid_at) - julianday(?2)) < 2)
+     ORDER BY abs(julianday(paid_at) - julianday(?2)), paid_at DESC LIMIT 1`,
+  )
+    .bind(id, chargedAt ?? null)
+    .first<{ paid_at: string }>()
+  if (!charge) {
+    if (chargedAt) await alert(env, 'Refunded charge has no access on record', `${id} was refunded for ${chargedAt}, and no access matches that date. Check it in D1.`)
+    return
+  }
+  await env.DB.prepare('UPDATE payments SET voided_at = ? WHERE subscription_id = ? AND paid_at = ? AND voided_at IS NULL')
+    .bind(now.toISOString(), id, charge.paid_at)
+    .run()
+}
+
 /** Refund or chargeback: the paid period is void. */
-export async function revoke(env: Env, fetcher: typeof fetch, id: string, now = new Date()) {
+export async function revoke(env: Env, fetcher: typeof fetch, id: string, now = new Date(), chargedAt?: string) {
   const mark = () =>
     env.DB.prepare('UPDATE subscriptions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').bind(now.toISOString(), id).run()
   if (!(await find(env, id)) && !(await sync(env, fetcher, id, now))) return
-  if ((await mark()).meta.changes) {
+  const first = (await mark()).meta.changes
+  await voidAccess(env, id, chargedAt, now)
+  if (first) {
     const { discord_id } = (await find(env, id))!
     await alert(env, 'Supporter refund or chargeback', `${id} (Discord ${discord_id}) was refunded or charged back. It loses its role and is cancelled.`)
     await applyRole(env, fetcher, id, discord_id, now)
@@ -169,6 +211,7 @@ export async function reconcile(env: Env, fetcher: typeof fetch = fetch, now = n
       console.error('reconcile', id, error)
     }
   }
+  await sendPending(env)
 }
 
 const reply = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'cache-control': 'no-store' } })
@@ -210,8 +253,11 @@ async function view(env: Env, user: User) {
   const rows = all.filter((r) => entitles(r, now))
   const active = rows.find((r) => r.status === 'ACTIVE')
   const row = active ?? rows.sort((a, b) => (b.paid_until ?? '').localeCompare(a.paid_until ?? ''))[0]
+  const account = await accountOf(env, user.id)
   return {
     user,
+    ...(await accessOf(env, user.id)),
+    account: { displayName: account.displayName ?? user.name, email: account.email ?? '', voxelUsername: account.voxelUsername },
     status: active
       ? 'active'
       : row
@@ -339,24 +385,31 @@ async function webhook(env: Env, fetcher: typeof fetch, request: Request) {
   const refunded = type === 'PAYMENT.SALE.REFUNDED' || type === 'PAYMENT.SALE.REVERSED'
   let id = type.startsWith('BILLING.SUBSCRIPTION.') ? resource.id : resource.billing_agreement_id
 
-  // Refunds and reversals do not always say which subscription: go through the sale.
-  if (refunded && !id) {
+  // Refunds and reversals do not always say which subscription, and never when the refunded charge
+  // was made: go through the sale.
+  let chargedAt: string | undefined
+  if (refunded) {
+    type Sale = { sale_id?: string; billing_agreement_id?: string; create_time?: string }
     const read = async (path: string) => {
       const res = await call(path, 'GET')
-      if (res.status === 404) return {} as { sale_id?: string; billing_agreement_id?: string }
+      if (res.status === 404) return {} as Sale
       if (!res.ok) throw new Error(`PayPal ${path}: ${res.status}`)
-      return (await res.json()) as { sale_id?: string; billing_agreement_id?: string }
+      return (await res.json()) as Sale
     }
     let sale = resource.sale_id
     if (!sale && type === 'PAYMENT.SALE.REFUNDED') sale = (await read(`/v1/payments/refund/${encodeURIComponent(resource.id ?? '')}`)).sale_id
     else sale ??= resource.id
-    if (sale) id = (await read(`/v1/payments/sale/${encodeURIComponent(sale)}`)).billing_agreement_id
+    if (sale) {
+      const charge = await read(`/v1/payments/sale/${encodeURIComponent(sale)}`)
+      id ??= charge.billing_agreement_id
+      chargedAt = charge.create_time
+    }
     if (!id) {
       await alert(env, 'Unmatched PayPal refund', `${type} ${resource.id} could not be matched to a subscription. Check it in PayPal and remove the role by hand if needed.`)
     }
   }
   if (id) {
-    if (refunded) await revoke(env, fetcher, id)
+    if (refunded) await revoke(env, fetcher, id, new Date(), chargedAt)
     else await sync(env, fetcher, id)
   }
   return reply({ ok: true })
@@ -391,6 +444,17 @@ export async function route(request: Request, env: Env, fetcher: typeof fetch): 
   }
   if (name === 'POST /api/supporter/subscribe') return user ? subscribe(env, fetcher, user, origin) : reply({ error: 'Sign in first.' }, 401)
   if (name === 'POST /api/supporter/cancel') return user ? cancel(env, fetcher, user) : reply({ error: 'Sign in first.' }, 401)
+  if (name === 'POST /api/supporter/account' || name === 'POST /api/supporter/voxel') {
+    if (!user) return reply({ error: 'Sign in first.' }, 401)
+    const failed = pathname.endsWith('/voxel') ? await linkVoxel(request, env, fetcher, user) : await saveAccount(request, env, user)
+    return failed ? reply({ error: failed.error }, failed.status) : reply(await view(env, user))
+  }
+  if (name === 'POST /api/supporter/unlock') {
+    if (!user) return reply({ error: 'Sign in first.' }, 401)
+    const body = (await request.json().catch(() => null)) as { resourceId?: unknown } | null
+    const failed = await unlock(env, fetcher, user.id, body?.resourceId, new Date())
+    return failed ? reply({ error: failed.error }, failed.status) : reply(await view(env, user))
+  }
   if (name === 'POST /api/supporter/recheck') return user ? recheck(env, fetcher, user) : reply({ error: 'Sign in first.' }, 401)
   return null
 }
