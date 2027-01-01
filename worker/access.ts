@@ -46,7 +46,11 @@ export async function unlock(env: Env, fetcher: typeof fetch, discordId: string,
   const { voxelUserId } = await accountOf(env, discordId)
   if (!voxelUserId) return { error: 'Link your voxel.shop account first.', status: 409 }
   const already = { error: `${plugin.name} is already unlocked.`, status: 409 }
-  if ((await accessOf(env, discordId)).unlocked.includes(plugin.resourceId)) return already
+  const { unlocked, available } = await accessOf(env, discordId)
+  if (unlocked.includes(plugin.resourceId)) return already
+  const none = { error: 'You have no access left to use.', status: 409 }
+  // Before asking voxel: the linked account is not proven, so only who could unlock gets an answer.
+  if (!available) return none
 
   // Sandbox money is free, so it must not buy a real plugin (same rule as the coffee coupons).
   const real = env.PAYPAL_ENV === 'live' || env.SANDBOX_COUPONS === 'true'
@@ -65,7 +69,7 @@ export async function unlock(env: Env, fetcher: typeof fetch, discordId: string,
     )
       .bind(plugin.resourceId, at, discordId)
       .run()
-    if (!claim.meta.changes) return { error: 'You have no access left to use.', status: 409 }
+    if (!claim.meta.changes) return none
   } catch (error) {
     // Another tab got there first.
     if (String(error).includes('UNIQUE')) return already
@@ -76,6 +80,9 @@ export async function unlock(env: Env, fetcher: typeof fetch, discordId: string,
   try {
     await addBuyer(env, fetcher, plugin.resourceId, voxelUserId)
   } catch (error) {
+    // The answer can get lost after voxel did add the buyer: then the access is spent.
+    // ponytail: if this check fails too, the access is released and the owner is told.
+    if (await ownsResource(env, fetcher, plugin.resourceId, voxelUserId).catch(() => false)) return null
     await env.DB.prepare('UPDATE payments SET resource_id = NULL, unlocked_at = NULL WHERE discord_id = ? AND resource_id = ?')
       .bind(discordId, plugin.resourceId)
       .run()

@@ -148,17 +148,25 @@ export async function sync(env: Env, fetcher: typeof fetch, id: string, now = ne
   return find(env, id)
 }
 
-// The access of the refunded charge, or of the latest one if PayPal does not say which. A plugin
-// already unlocked with it stays. Picks the same row every time, so a repeated notice does no harm.
-const voidAccess = (env: Env, id: string, chargedAt: string | undefined, now: Date) =>
-  env.DB.prepare(
-    `UPDATE payments SET voided_at = ?1 WHERE resource_id IS NULL AND voided_at IS NULL AND subscription_id = ?2
-     AND paid_at = (SELECT paid_at FROM payments WHERE subscription_id = ?2
-       AND (?3 IS NULL OR abs(julianday(paid_at) - julianday(?3)) < 2)
-       ORDER BY abs(julianday(paid_at) - julianday(?3)), paid_at DESC LIMIT 1)`,
+// Voids the refunded charge, or the latest one if PayPal does not say which. A plugin already unlocked
+// with it stays, and the mark keeps the access from coming back if that unlock fails. Picks the same
+// row every time, so a repeated notice does no harm.
+async function voidAccess(env: Env, id: string, chargedAt: string | undefined, now: Date) {
+  const charge = await env.DB.prepare(
+    `SELECT paid_at FROM payments WHERE subscription_id = ?1
+     AND (?2 IS NULL OR abs(julianday(paid_at) - julianday(?2)) < 2)
+     ORDER BY abs(julianday(paid_at) - julianday(?2)), paid_at DESC LIMIT 1`,
   )
-    .bind(now.toISOString(), id, chargedAt ?? null)
+    .bind(id, chargedAt ?? null)
+    .first<{ paid_at: string }>()
+  if (!charge) {
+    if (chargedAt) await alert(env, 'Refunded charge has no access on record', `${id} was refunded for ${chargedAt}, and no access matches that date. Check it in D1.`)
+    return
+  }
+  await env.DB.prepare('UPDATE payments SET voided_at = ? WHERE subscription_id = ? AND paid_at = ? AND voided_at IS NULL')
+    .bind(now.toISOString(), id, charge.paid_at)
     .run()
+}
 
 /** Refund or chargeback: the paid period is void. */
 export async function revoke(env: Env, fetcher: typeof fetch, id: string, now = new Date(), chargedAt?: string) {

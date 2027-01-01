@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
-import { accessOf } from './access.ts'
+import { accessOf, unlock } from './access.ts'
 import type { Env } from './env.ts'
 import { handle } from './index.ts'
 import { signSession } from './session.ts'
@@ -748,4 +748,45 @@ test('a refund landing while a charge is recorded still voids it', async () => {
   }
   await sync(s.env, s.fetcher, 'I-1', NOW)
   assert.equal(payments(s)[0].voided_at, 'now')
+})
+
+test('a refund during an unlock that then fails does not give the access back', async () => {
+  const s = await ready()
+  const { fetcher } = s
+  s.state.voxelDown = true
+  const refunding = (async (input: any, init?: RequestInit) => {
+    if (String(input).endsWith('/v1/addBuyer')) await revoke(s.env, fetcher, 'I-1', NOW)
+    return fetcher(input, init)
+  }) as typeof fetch
+  await unlock(s.env, refunding, FRAN, 1478, NOW)
+  assert.deepEqual([(await accessOf(s.env, FRAN)).available, (await accessOf(s.env, FRAN)).unlocked], [0, []])
+})
+
+test('a refund that matches no recorded charge tells the owner', async () => {
+  const s = setup()
+  s.add('I-1')
+  await sync(s.env, s.fetcher, 'I-1', NOW)
+  await revoke(s.env, s.fetcher, 'I-1', NOW, '2026-11-05T00:00:00Z')
+  assert.ok(s.state.mails.some((m) => m.subject === 'Refunded charge has no access on record'))
+  assert.equal(payments(s)[0].voided_at, null)
+})
+
+test('without an access left, voxel is not asked and nothing is recorded', async () => {
+  const s = setup()
+  s.env.SANDBOX_COUPONS = 'true'
+  s.state.owned = true
+  await post(s, 'voxel', { username: 'fran' })
+  const res = await post(s, 'unlock', { resourceId: 1478 })
+  assert.deepEqual([res.status, res.data.error, payments(s).length], [409, 'You have no access left to use.', 0])
+})
+
+test('an addBuyer whose answer is lost keeps the access spent if voxel added the buyer', async () => {
+  const s = await ready()
+  const lost = (async (input: any, init?: RequestInit) => {
+    if (!String(input).endsWith('/v1/addBuyer')) return s.fetcher(input, init)
+    s.state.owned = true
+    throw new Error('connection reset')
+  }) as typeof fetch
+  assert.equal(await unlock(s.env, lost, FRAN, 1478, NOW), null)
+  assert.deepEqual([(await accessOf(s.env, FRAN)).available, (await accessOf(s.env, FRAN)).unlocked], [0, [1478]])
 })
